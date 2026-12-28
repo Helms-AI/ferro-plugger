@@ -1,0 +1,95 @@
+name: Ferro Plugger 4-OS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  macos-arm64-full-matrix:
+    name: macOS ARM64 (Native WKWebView + TUI + Architect + 4-OS Cross-Compile)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout Ferro Compiler
+        uses: actions/checkout@v4
+        with:
+          repository: Helms-AI/ferro
+          path: .ferro-toolchain
+      - name: Setup Node (WASM32 Validation)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build ferro-architect & Run Full TDD Suite
+        env:
+          FERRO_BIN: ${{ github.workspace }}/.ferro-toolchain/ferro/target/release/ferro
+        run: |
+          mkdir -p target/release
+          "$FERRO_BIN" build --plugger src/architect/architect.lock src/architect/main.ferro -o target/release/ferro-architect
+          "$FERRO_BIN" check --json .
+          "$FERRO_BIN" test .
+          target/release/ferro-architect governance --json
+          target/release/ferro-architect verify --json
+          target/release/ferro-architect matrix --json
+
+  linux-x86_64-elf64:
+    name: Linux x86_64 (ELF64 WebKitGTK + Governance Verification)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Pure-Ferro & Lockfile Integrity
+        run: |
+          test -z "$(find src providers examples tests -type f \( -name '*.c' -o -name '*.h' -o -name '*.rs' -o -name '*.py' -o -name '*.sh' -o -name '*.js' -o -name '*.ts' \))"
+          node -e '
+            const fs = require("fs"), crypto = require("crypto"), path = require("path");
+            for (const lf of ["examples/hello_shell/plugger.lock", "examples/hello_shell/plugger.tui.lock"]) {
+              const lock = JSON.parse(fs.readFileSync(lf, "utf8"));
+              if (lock.schema_version !== 1) throw new Error("bad schema_version");
+              const base = path.dirname(lf);
+              for (const [tgt, b] of Object.entries(lock.targets)) {
+                const h = crypto.createHash("sha256");
+                for (const rel of b.sources) {
+                  h.update(rel); h.update(Buffer.from([0]));
+                  h.update(fs.readFileSync(path.join(base, rel))); h.update(Buffer.from([0]));
+                }
+                if (h.digest("hex") !== b.sha256) throw new Error("sha256 mismatch for " + tgt);
+              }
+            }
+            console.log("linux lockfile SHA-256 verification: OK");
+          '
+
+  windows-x86_64-coff:
+    name: Windows x86_64 (MSVC COFF WebView2 Contract & Lockfile Check)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Windows Provider & Lockfile Contract
+        shell: pwsh
+        run: |
+          $lock = Get-Content examples/hello_shell/plugger.lock | ConvertFrom-Json
+          if ($lock.schema_version -ne 1) { throw "invalid schema_version" }
+          $win = $lock.targets.'windows-x86_64'
+          if ($win.provider_id -ne 'shell-windows-webview2') { throw "missing windows-x86_64 provider" }
+          $src = Get-Content providers/shell_windows_webview2/provider.ferro -Raw
+          if ($src -notmatch 'CreateWindowExA') { throw "missing CreateWindowExA" }
+          if ($src -match 'pthread_|objc_msgSend|webkit_web_view') { throw "cross-OS symbol bleed" }
+          Write-Host "windows-x86_64 provider contract: OK"
+
+  wasm32-v8-validate:
+    name: WASM32 (Browser Host & Provider Contract Check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify WASM32 Provider & Zero-Dep Browser Host
+        run: |
+          node -e '
+            const fs = require("fs");
+            const prov = fs.readFileSync("providers/shell_web_wasm32/provider.ferro", "utf8");
+            const html = fs.readFileSync("providers/shell_web_wasm32/host.html", "utf8");
+            if (!prov.includes("pub fn plugger_wasm_boot()")) throw new Error("missing plugger_wasm_boot");
+            if (!html.includes("WebAssembly.instantiate")) throw new Error("missing WebAssembly.instantiate");
+            console.log("wasm32 provider + host.html contract: OK");
+          '

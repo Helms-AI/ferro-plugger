@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "targets": {
+    "macos-arm64": {
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "governance.ferro",
+        "commands.ferro",
+        "mcp.ferro"
+      ],
+      "link_flags": []
+    },
+    "linux-x86_64": {
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "governance.ferro",
+        "commands.ferro",
+        "mcp.ferro"
+      ],
+      "link_flags": []
+    },
+    "linux-aarch64": {
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "governance.ferro",
+        "commands.ferro",
+        "mcp.ferro"
+      ],
+      "link_flags": []
+    },
+    "windows-x86_64": {
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "governance.ferro",
+        "commands.ferro",
+        "mcp.ferro"
+      ],
+      "link_flags": []
+    }
+  }
+}

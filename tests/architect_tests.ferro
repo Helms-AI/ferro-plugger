@@ -1,0 +1,182 @@
+// Ferro Plugger — Phase D ferro-architect CLI, Governance Visitor, Switch/Rollback & MCP Tests.
+namespace plugger.tests;
+
+priv fn pd_resolve_ferro_bin() -> str {
+    let b: str = std.sys.Env.var("FERRO_BIN")
+    if b.len() > 0u64 { return b }
+    if std.sys.Fs.exists("/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro") {
+        return "/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro"
+    }
+    "ferro"
+}
+
+priv fn pd_ensure_architect_bin() -> str {
+    let arch_bin: str = "target/release/ferro-architect"
+    if std.sys.Fs.exists(arch_bin) { return arch_bin }
+    let _ = std.sys.Process.exec_sh("mkdir -p target/release")
+    let fbin: str = pd_resolve_ferro_bin()
+    let rc: i32 = std.sys.Process.exec_sh("'${fbin}' build --plugger src/architect/architect.lock src/architect/main.ferro -o '${arch_bin}' >/dev/null 2>&1")
+    assert rc == 0i32
+    arch_bin
+}
+
+priv fn pd_file_size(path: str) -> u64 {
+    let out: str = std.sys.Process.capture_sh("stat -f%z '${path}' 2>/dev/null || stat -c%s '${path}' 2>/dev/null").trim()
+    if out.len() == 0u64 { return 0u64 }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < out.len() {
+        let b: u8 = out.byte(i)
+        if b < 48u8 || b > 57u8 { break }
+        acc = acc * 10u64 + (b - 48u8).to_u64()
+        i = i + 1u64
+    }
+    acc
+}
+
+test "pd_01_architect_binary_size_help_and_governance_clean_under_25ms" {
+    assert std.sys.Fs.exists("src/architect/main.ferro")
+    assert std.sys.Fs.exists("src/architect/governance.ferro")
+    assert std.sys.Fs.exists("src/architect/commands.ferro")
+    assert std.sys.Fs.exists("src/architect/mcp.ferro")
+    assert std.sys.Fs.exists("skills/ferro-plugger/SKILL.md")
+    assert std.sys.Fs.exists("AGENTS.md")
+    assert std.sys.Fs.exists("README.md")
+    assert std.sys.Fs.exists(".github/workflows/ci.yml")
+
+    let bin: str = pd_ensure_architect_bin()
+    let sz: u64 = pd_file_size(bin)
+    std.sys.Stdio.write_out("pd_01 ferro-architect size_bytes=${sz} (gate <= 184320)\n")
+    assert sz > 0u64 && sz <= 184320u64
+
+    // Warmup + median-of-3 governance --json (gate <= 25 ms internal scan)
+    let _ = std.sys.Process.capture_sh("'${bin}' governance --json")
+    let times: Vec<u64> = Vec.new()
+    let g_json: str = ""
+    let k: u64 = 0u64
+    while k < 3u64 {
+        g_json = std.sys.Process.capture_sh("'${bin}' governance --json")
+        assert g_json.contains("\"schema_version\":1")
+        assert g_json.contains("\"ok\":true")
+        let di: u64 = g_json.find("\"duration_ms\":") + 14u64
+        let de: u64 = g_json.find(",\"violations\"")
+        let ds: str = plug_str_slice(g_json, di, de)
+        let ms: u64 = 0u64
+        let i: u64 = 0u64
+        while i < ds.len() {
+            ms = ms * 10u64 + (ds.byte(i) - 48u8).to_u64()
+            i = i + 1u64
+        }
+        times.push(ms)
+        k = k + 1u64
+    }
+    sort_u64_vec(mut times)
+    let med_ms: u64 = times[1u64]
+    std.sys.Stdio.write_out("pd_01 governance median_ms=${med_ms} (gate <= 25 ms)\n")
+    assert med_ms <= 25u64
+    assert std.sys.Process.exec_sh("node -e \"const j=JSON.parse(process.argv[1]); process.exit(j.schema_version===1 && j.ok===true && j.violations.length===0 ? 0 : 1)\" '${g_json}'") == 0i32
+}
+
+test "pd_02_governance_catches_injected_extern_with_exact_file_line_col" {
+    let bin: str = pd_ensure_architect_bin()
+    let tmp_root: str = "/tmp/fp_pd02_gov"
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp_root}' && mkdir -p '${tmp_root}/examples/bad_app'")
+    let bad_file: str = "${tmp_root}/examples/bad_app/main.ferro"
+    let bad_src: str = "namespace bad;\n// comment extern fn ignored()\npub fn helper() -> u64 { 1u64 }\n    extern fn evil_ffi_leak(x: Ptr) -> i32\npub fn main() -> u8 { 0u8 }\n"
+    assert std.sys.Fs.write_str(bad_file, bad_src)
+
+    let out_p: str = "/tmp/fp_pd02_out.json"
+    let rc: i32 = std.sys.Process.exec_sh("'${bin}' governance --root '${tmp_root}' --json > '${out_p}' 2>/dev/null")
+    let g_out: str = std.sys.Fs.read_str(out_p)
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp_root}' '${out_p}'")
+
+    assert rc != 0i32
+    assert g_out.contains("\"ok\":false")
+    assert g_out.contains("\"rule\":\"G002\"")
+    assert g_out.contains("bad_app/main.ferro")
+    assert g_out.contains("\"line\":4")
+    assert g_out.contains("\"col\":5")
+}
+
+test "pd_03_context_analyze_and_switch_rollback_idempotent" {
+    let bin: str = pd_ensure_architect_bin()
+
+    // 1. Compact token-budgeted context card + analyze --json
+    let ctx: str = std.sys.Process.capture_sh("'${bin}' context macos-arm64 --json")
+    assert ctx.contains("\"schema_version\":1")
+    assert ctx.contains("\"@ferro/shell@1\"")
+    assert ctx.contains("\"provider_id\":\"shell-macos-wkwebview\"")
+    assert ctx.contains("\"sha256_verified\":true")
+    assert ctx.len() < 1500u64
+
+    let ana: str = std.sys.Process.capture_sh("'${bin}' analyze --json")
+    assert ana.contains("\"schema_version\":1")
+    assert ana.contains("\"ok\":true")
+
+    // 2. Switch macos-arm64 -> shell_tui on temp copy of workspace + atomic idempotent rollback
+    let tmp_ws: str = "/tmp/fp_pd03_ws"
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp_ws}' && mkdir -p '${tmp_ws}/examples/hello_shell'")
+    let _ = std.sys.Process.exec_sh("cp -R src providers '${tmp_ws}/' && cp examples/hello_shell/main.ferro examples/hello_shell/plugger.lock '${tmp_ws}/examples/hello_shell/'")
+    let lock_p: str = "${tmp_ws}/examples/hello_shell/plugger.lock"
+    let orig_bytes: str = std.sys.Fs.read_str(lock_p)
+    let orig_sha: str = sha256_hex(orig_bytes)
+
+    let sw_out: str = std.sys.Process.capture_sh("'${bin}' switch --root '${tmp_ws}' --lock '${lock_p}' --target macos-arm64 --provider shell_tui --json")
+    assert sw_out.contains("\"schema_version\":1")
+    assert sw_out.contains("\"ok\":true")
+    assert sw_out.contains("\"to_provider\":\"shell-tui\"")
+
+    let after_sw: str = std.sys.Fs.read_str(lock_p)
+    assert after_sw.contains("providers/shell_tui/provider.ferro")
+    assert !(sha256_hex(after_sw) == orig_sha)
+
+    // Verify switched lockfile passes SHA-256 verification!
+    let sw_lock: PluggerLock = match parse_lockfile(after_sw) {
+        .Ok(l) => l,
+        .Err(_) => PluggerLock { schema_version: 0u32, bindings: Vec.new() },
+    }
+    let sw_b: ProviderBinding = match resolve_binding(sw_lock, "macos-arm64") {
+        .Ok(b) => b,
+        .Err(_) => ProviderBinding { target: "", provider_id: "", contract_id: "", version: SemVer { major: 0u32, minor: 0u32, patch: 0u32 }, sources: Vec.new(), link_flags: Vec.new(), sha256_hex: "" },
+    }
+    assert sw_b.provider_id == "shell-tui"
+    assert verify_binding_sha256(sw_b, "${tmp_ws}/examples/hello_shell")
+
+    // Extract receipt_id and rollback -> restores EXACT byte-identical lockfile!
+    let ri0: u64 = sw_out.find("\"receipt_id\":\"") + 14u64
+    let ri1: u64 = ri0
+    while ri1 < sw_out.len() && sw_out.byte(ri1) != 34u8 { ri1 = ri1 + 1u64 }
+    let rid: str = plug_str_slice(sw_out, ri0, ri1)
+    assert rid.len() > 0u64
+
+    let rb1: str = std.sys.Process.capture_sh("'${bin}' rollback '${rid}' --root '${tmp_ws}' --json")
+    assert rb1.contains("\"ok\":true")
+    assert rb1.contains("\"restored\":true")
+    let restored_bytes: str = std.sys.Fs.read_str(lock_p)
+    assert restored_bytes == orig_bytes
+    assert sha256_hex(restored_bytes) == orig_sha
+
+    // Repeating rollback MUST be idempotent!
+    let rb2: str = std.sys.Process.capture_sh("'${bin}' rollback '${rid}' --root '${tmp_ws}' --json")
+    assert rb2.contains("\"ok\":true")
+    assert rb2.contains("\"already_restored\":true")
+    assert std.sys.Fs.read_str(lock_p) == orig_bytes
+
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp_ws}'")
+}
+
+test "pd_04_mcp_stdio_jsonrpc_roundtrip" {
+    let bin: str = pd_ensure_architect_bin()
+    let req_p: str = "/tmp/fp_pd04_mcp_in.jsonl"
+    let resp_p: str = "/tmp/fp_pd04_mcp_out.jsonl"
+    let reqs: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"plugger_governance\",\"arguments\":{}}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"plugger_context\",\"arguments\":{\"target\":\"macos-arm64\"}}}\n"
+    assert std.sys.Fs.write_str(req_p, reqs)
+
+    let rc: i32 = std.sys.Process.exec_sh("'${bin}' mcp < '${req_p}' > '${resp_p}'")
+    assert rc == 0i32
+
+    // Validate all 4 JSON-RPC responses strictly with Node JSON.parse!
+    let vrc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const lines=fs.readFileSync('${resp_p}','utf8').trim().split('\\n').map(l=>JSON.parse(l)); if(lines.length!==4) process.exit(2); if(lines[0].id!==1 || !lines[0].result.serverInfo) process.exit(3); if(lines[1].id!==2 || lines[1].result.tools.length<8) process.exit(4); const g=JSON.parse(lines[2].result.content[0].text); if(lines[2].id!==3 || !g.ok || g.schema_version!==1) process.exit(5); const c=JSON.parse(lines[3].result.content[0].text); if(lines[3].id!==4 || c.contract_id!=='@ferro/shell@1') process.exit(6);\"")
+    let _ = std.sys.Process.exec_sh("rm -f '${req_p}' '${resp_p}'")
+    assert vrc == 0i32
+}

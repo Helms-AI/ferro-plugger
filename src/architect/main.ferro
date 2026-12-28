@@ -1,0 +1,78 @@
+// Ferro Architect — Pure-Ferro AI Governance CLI & Stdio MCP Server Entrypoint.
+namespace plugger.architect;
+
+priv fn print_architect_help() {
+    std.sys.Stdio.write_out("ferro-architect 0.2.0 (Pure-Ferro Plugger Governance CLI & MCP Server)\n\nUsage:\n  ferro-architect <command> [options]\n\nCommands:\n  analyze [--root <dir>] [--json]                       Analyze layers & LOC\n  context [<target>] [--root <dir>] [--lock <p>] [--json] Emit compact contract card\n  governance [--root <dir>] [--json]                    Run AST governance visitor (G001-G004)\n  design [--json]                                       Emit microkernel architecture card\n  plan [--lock <p>] --target <t> --provider <p> [--json] Preview provider swap\n  switch [--lock <p>] --target <t> --provider <p> [--json] Atomic swap + SHA-256 receipt\n  apply [--lock <p>] --target <t> --provider <p> [--json]  Apply planned swap\n  rollback <receipt_id> [--root <dir>] [--json]         Idempotent atomic undo\n  verify [--lock <p>] [--target <t>] [--root <dir>] [--json] Governance + ferro check\n  tck [--lock <p>] [--root <dir>] [--json]              Run @ferro/shell@1 6-check TCK\n  matrix [--root <dir>] [--json]                        Cross-build macOS/Linux/Win64/WASM32/TUI\n  mcp                                                   Run stdio JSON-RPC 2.0 MCP server\n")
+}
+
+pub fn main() -> u8 {
+    let argc: u64 = std.sys.Env.raw_argc()
+    let self_exe: str = if argc > 0u64 { std.sys.Env.raw_arg(0u64) } else { "ferro-architect" }
+    if argc < 2u64 {
+        print_architect_help()
+        return 0u8
+    }
+    let cmd: str = std.sys.Env.raw_arg(1u64)
+    if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        print_architect_help()
+        return 0u8
+    }
+    if cmd == "--version" || cmd == "-V" {
+        std.sys.Stdio.write_out("ferro-architect 0.2.0\n")
+        return 0u8
+    }
+    if cmd == "mcp" {
+        return cmd_mcp(self_exe)
+    }
+
+    let root: str = "."
+    let lock_p: str = ""
+    let app_p: str = ""
+    let target: str = ""
+    let provider: str = ""
+    let pos_arg: str = ""
+    let json_mode: bool = false
+
+    let i: u64 = 2u64
+    while i < argc {
+        let a: str = std.sys.Env.raw_arg(i)
+        if a == "--json" {
+            json_mode = true
+        } else if a == "--root" && i + 1u64 < argc {
+            i = i + 1u64
+            root = std.sys.Env.raw_arg(i)
+        } else if a == "--lock" && i + 1u64 < argc {
+            i = i + 1u64
+            lock_p = std.sys.Env.raw_arg(i)
+        } else if a == "--app" && i + 1u64 < argc {
+            i = i + 1u64
+            app_p = std.sys.Env.raw_arg(i)
+        } else if a == "--target" && i + 1u64 < argc {
+            i = i + 1u64
+            target = std.sys.Env.raw_arg(i)
+        } else if a == "--provider" && i + 1u64 < argc {
+            i = i + 1u64
+            provider = std.sys.Env.raw_arg(i)
+        } else if !a.starts_with("--") && pos_arg.len() == 0u64 {
+            pos_arg = a
+        }
+        i = i + 1u64
+    }
+
+    if cmd == "analyze" { return cmd_analyze(root, json_mode) }
+    if cmd == "context" {
+        let ct: str = if target.len() > 0u64 { target } else { pos_arg }
+        return cmd_context(root, ct, lock_p, json_mode)
+    }
+    if cmd == "governance" { return cmd_governance(root, json_mode) }
+    if cmd == "design" { return cmd_design(json_mode) }
+    if cmd == "plan" { return cmd_plan(root, lock_p, target, provider, json_mode) }
+    if cmd == "switch" || cmd == "apply" { return cmd_switch(root, lock_p, target, provider, json_mode) }
+    if cmd == "rollback" { return cmd_rollback(root, pos_arg, json_mode) }
+    if cmd == "verify" { return cmd_verify(root, lock_p, app_p, target, json_mode) }
+    if cmd == "tck" { return cmd_tck(root, lock_p, app_p, json_mode) }
+    if cmd == "matrix" { return cmd_matrix(root, json_mode) }
+
+    std.sys.Stdio.write_err("ferro-architect: unknown command `${cmd}` (run `ferro-architect --help`)\n")
+    1u8
+}

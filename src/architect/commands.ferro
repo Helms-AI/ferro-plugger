@@ -1,0 +1,440 @@
+// Ferro Architect — GoF MigrationCommand, ReceiptMemento & EIP Idempotent Rollback.
+// Implements design, plan, apply, switch, rollback, verify, tck & matrix commands.
+namespace plugger.architect;
+
+pub struct ProviderCatalogEntry {
+    pub found: bool,
+    pub provider_id: str,
+    pub rel_source: str,
+    pub link_flags: Vec<str>,
+}
+
+pub fn lookup_provider_catalog(name: str) -> ProviderCatalogEntry {
+    let flags: Vec<str> = Vec.new()
+    if name == "shell_macos_wkwebview" || name == "shell-macos-wkwebview" {
+        flags.push("-framework"); flags.push("Cocoa")
+        flags.push("-framework"); flags.push("WebKit")
+        return ProviderCatalogEntry { found: true, provider_id: "shell-macos-wkwebview", rel_source: "../../providers/shell_macos_wkwebview/provider.ferro", link_flags: flags }
+    }
+    if name == "shell_linux_webkitgtk" || name == "shell-linux-webkitgtk" {
+        flags.push("-lgtk-3"); flags.push("-lwebkit2gtk-4.1")
+        return ProviderCatalogEntry { found: true, provider_id: "shell-linux-webkitgtk", rel_source: "../../providers/shell_linux_webkitgtk/provider.ferro", link_flags: flags }
+    }
+    if name == "shell_windows_webview2" || name == "shell-windows-webview2" {
+        flags.push("-luser32"); flags.push("-lole32"); flags.push("-lWebView2Loader")
+        return ProviderCatalogEntry { found: true, provider_id: "shell-windows-webview2", rel_source: "../../providers/shell_windows_webview2/provider.ferro", link_flags: flags }
+    }
+    if name == "shell_web_wasm32" || name == "shell-web-wasm32" {
+        return ProviderCatalogEntry { found: true, provider_id: "shell-web-wasm32", rel_source: "../../providers/shell_web_wasm32/provider.ferro", link_flags: flags }
+    }
+    if name == "shell_tui" || name == "shell-tui" {
+        return ProviderCatalogEntry { found: true, provider_id: "shell-tui", rel_source: "../../providers/shell_tui/provider.ferro", link_flags: flags }
+    }
+    ProviderCatalogEntry { found: false, provider_id: "", rel_source: "", link_flags: flags }
+}
+
+pub fn resolve_ferro_compiler() -> str {
+    let e: str = std.sys.Env.var("FERRO_BIN")
+    if e.len() > 0u64 { return e }
+    if std.sys.Fs.exists("/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro") {
+        return "/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro"
+    }
+    "ferro"
+}
+
+// ---- GoF Memento: ReceiptMemento JSON Codec ----
+
+pub struct ReceiptMemento {
+    pub receipt_id: str,
+    pub lock_path: str,
+    pub target: str,
+    pub from_provider: str,
+    pub to_provider: str,
+    pub before_sha256: str,
+    pub after_sha256: str,
+    pub before_content: str,
+}
+
+pub fn json_extract_str_field(json: str, field: str) -> str {
+    let key: str = "\""
+    key.push(field)
+    key.push("\":")
+    let pos: u64 = json.find(key)
+    if pos >= json.len() { return "" }
+    let p: u64 = pos + key.len()
+    let n: u64 = json.len()
+    while p < n && (json.byte(p) == 32u8 || json.byte(p) == 9u8 || json.byte(p) == 10u8 || json.byte(p) == 13u8) { p = p + 1u64 }
+    if p >= n || json.byte(p) != 34u8 { return "" }
+    p = p + 1u64
+    let out: str = ""
+    while p < n && json.byte(p) != 34u8 {
+        let b: u8 = json.byte(p)
+        if b == 92u8 && p + 1u64 < n {
+            let e: u8 = json.byte(p + 1u64)
+            if e == 110u8 { out.push_byte(10u8) }
+            else if e == 114u8 { out.push_byte(13u8) }
+            else if e == 116u8 { out.push_byte(9u8) }
+            else { out.push_byte(e) }
+            p = p + 2u64
+        } else {
+            out.push_byte(b)
+            p = p + 1u64
+        }
+    }
+    out
+}
+
+priv fn write_receipt_memento(root: str, m: ReceiptMemento) -> bool {
+    let d1: str = arch_path_join(root, ".ferro-plugger")
+    let d2: str = arch_path_join(d1, "receipts")
+    let _ = std.sys.Fs.mkdir_all(d1)
+    let _ = std.sys.Fs.mkdir_all(d2)
+    let rpath: str = arch_path_join(d2, "${m.receipt_id}.json")
+    let out: str = "{\"schema_version\":1,\"receipt_id\":\""
+    arch_push_json_esc(mut out, m.receipt_id)
+    out.push("\",\"lock_path\":\""); arch_push_json_esc(mut out, m.lock_path)
+    out.push("\",\"target\":\""); arch_push_json_esc(mut out, m.target)
+    out.push("\",\"from_provider\":\""); arch_push_json_esc(mut out, m.from_provider)
+    out.push("\",\"to_provider\":\""); arch_push_json_esc(mut out, m.to_provider)
+    out.push("\",\"before_sha256\":\""); arch_push_json_esc(mut out, m.before_sha256)
+    out.push("\",\"after_sha256\":\""); arch_push_json_esc(mut out, m.after_sha256)
+    out.push("\",\"before_content\":\""); arch_push_json_esc(mut out, m.before_content)
+    out.push("\"}\n")
+    std.sys.Fs.write_str(rpath, out)
+}
+
+priv fn read_receipt_memento(root: str, receipt_id: str) -> Result<ReceiptMemento, str> {
+    if !arch_is_safe_arg(receipt_id) || receipt_id.len() == 0u64 {
+        return Result<ReceiptMemento, str>.Err("invalid receipt_id")
+    }
+    let rpath: str = arch_path_join(arch_path_join(arch_path_join(root, ".ferro-plugger"), "receipts"), "${receipt_id}.json")
+    if !std.sys.Fs.exists(rpath) {
+        return Result<ReceiptMemento, str>.Err("receipt not found")
+    }
+    let txt: str = std.sys.Fs.read_str(rpath)
+    Result<ReceiptMemento, str>.Ok(ReceiptMemento {
+        receipt_id: json_extract_str_field(txt, "receipt_id"),
+        lock_path: json_extract_str_field(txt, "lock_path"),
+        target: json_extract_str_field(txt, "target"),
+        from_provider: json_extract_str_field(txt, "from_provider"),
+        to_provider: json_extract_str_field(txt, "to_provider"),
+        before_sha256: json_extract_str_field(txt, "before_sha256"),
+        after_sha256: json_extract_str_field(txt, "after_sha256"),
+        before_content: json_extract_str_field(txt, "before_content"),
+    })
+}
+
+// ---- Migration Commands: design, plan, switch, apply, rollback ----
+
+pub fn cmd_design(json_mode: bool) -> u8 {
+    if json_mode {
+        std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":true,\"architecture\":\"compile-time-di-microkernel\",\"contract_id\":\"@ferro/shell@1\",\"tiers\":[\"T0:Config\",\"T1:Clock+Crypto\",\"T2:Lockfile+SHA256\",\"T3:Guards+Redactors+Router\",\"T4:EventBus+DLQ+Audit+Idempotency\",\"T5:MonomorphizedProvider\"],\"providers\":[\"shell_macos_wkwebview\",\"shell_linux_webkitgtk\",\"shell_windows_webview2\",\"shell_web_wasm32\",\"shell_tui\"]}\n")
+    } else {
+        std.sys.Stdio.write_out("ferro-plugger design: 6-tier zero-vtable DI microkernel (@ferro/shell@1) with 5 compile-time providers\n")
+    }
+    0u8
+}
+
+pub fn cmd_plan(root: str, lock_path_in: str, target: str, provider: str, json_mode: bool) -> u8 {
+    let lpath: str = if lock_path_in.len() > 0u64 { lock_path_in } else { arch_path_join(root, "examples/hello_shell/plugger.lock") }
+    let tgt: str = if target.len() > 0u64 { target } else { "macos-arm64" }
+    let cat: ProviderCatalogEntry = lookup_provider_catalog(provider)
+    if !cat.found {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"unknown provider\"}\n") }
+        else { std.sys.Stdio.write_err("plan: unknown provider `${provider}`\n") }
+        return 1u8
+    }
+    if !std.sys.Fs.exists(lpath) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"lockfile not found\"}\n") }
+        else { std.sys.Stdio.write_err("plan: lockfile not found `${lpath}`\n") }
+        return 1u8
+    }
+    let lock: PluggerLock = match parse_lockfile(std.sys.Fs.read_str(lpath)) {
+        .Ok(l) => l,
+        .Err(e) => {
+            if json_mode { let o: str = "{\"schema_version\":1,\"ok\":false,\"error\":\""; arch_push_json_esc(mut o, e); o.push("\"}\n"); std.sys.Stdio.write_out(o) }
+            else { std.sys.Stdio.write_err("plan: ${e}\n") }
+            return 1u8
+        },
+    }
+    let cur: ProviderBinding = match resolve_binding(lock, tgt) {
+        .Ok(b) => b,
+        .Err(e) => {
+            if json_mode { let o: str = "{\"schema_version\":1,\"ok\":false,\"error\":\""; arch_push_json_esc(mut o, e); o.push("\"}\n"); std.sys.Stdio.write_out(o) }
+            else { std.sys.Stdio.write_err("plan: ${e}\n") }
+            return 1u8
+        },
+    }
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":true,\"dry_run\":true,\"lock_path\":\""
+        arch_push_json_esc(mut out, lpath)
+        out.push("\",\"target\":\""); arch_push_json_esc(mut out, tgt)
+        out.push("\",\"from_provider\":\""); arch_push_json_esc(mut out, cur.provider_id)
+        out.push("\",\"to_provider\":\""); arch_push_json_esc(mut out, cat.provider_id)
+        out.push("\"}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        std.sys.Stdio.write_out("plan: switch ${tgt} in ${lpath}: ${cur.provider_id} -> ${cat.provider_id}\n")
+    }
+    0u8
+}
+
+pub fn cmd_switch(root: str, lock_path_in: str, target: str, provider: str, json_mode: bool) -> u8 {
+    let lpath: str = if lock_path_in.len() > 0u64 { lock_path_in } else { arch_path_join(root, "examples/hello_shell/plugger.lock") }
+    let tgt: str = if target.len() > 0u64 { target } else { "macos-arm64" }
+    let cat: ProviderCatalogEntry = lookup_provider_catalog(provider)
+    if !cat.found {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"unknown provider\"}\n") }
+        else { std.sys.Stdio.write_err("switch: unknown provider `${provider}`\n") }
+        return 1u8
+    }
+    if !std.sys.Fs.exists(lpath) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"lockfile not found\"}\n") }
+        else { std.sys.Stdio.write_err("switch: lockfile not found `${lpath}`\n") }
+        return 1u8
+    }
+    let before_txt: str = std.sys.Fs.read_str(lpath)
+    let before_sha: str = sha256_hex(before_txt)
+    let lock: PluggerLock = match parse_lockfile(before_txt) {
+        .Ok(l) => l,
+        .Err(e) => {
+            if json_mode { let o: str = "{\"schema_version\":1,\"ok\":false,\"error\":\""; arch_push_json_esc(mut o, e); o.push("\"}\n"); std.sys.Stdio.write_out(o) }
+            else { std.sys.Stdio.write_err("switch: ${e}\n") }
+            return 1u8
+        },
+    }
+
+    let ldir: str = arch_dirname(lpath)
+    let updated_bindings: Vec<ProviderBinding> = Vec.new()
+    let found_tgt: bool = false
+    let from_pid: str = ""
+    let i: u64 = 0u64
+    while i < lock.bindings.len() {
+        let b: ProviderBinding = lock.bindings[i]
+        if b.target == tgt {
+            found_tgt = true
+            from_pid = b.provider_id
+            let new_srcs: Vec<str> = Vec.new()
+            let si: u64 = 0u64
+            while si < b.sources.len() {
+                let s: str = b.sources[si]
+                if !s.contains("providers/") {
+                    new_srcs.push(s)
+                }
+                si = si + 1u64
+            }
+            new_srcs.push(cat.rel_source)
+            let new_sha: str = match compute_sources_sha256(new_srcs, ldir) {
+                .Ok(h) => h,
+                .Err(e) => {
+                    if json_mode { let o: str = "{\"schema_version\":1,\"ok\":false,\"error\":\""; arch_push_json_esc(mut o, e); o.push("\"}\n"); std.sys.Stdio.write_out(o) }
+                    else { std.sys.Stdio.write_err("switch: ${e}\n") }
+                    return 1u8
+                },
+            }
+            updated_bindings.push(ProviderBinding {
+                target: b.target,
+                provider_id: cat.provider_id,
+                contract_id: b.contract_id,
+                version: b.version,
+                sources: new_srcs,
+                link_flags: cat.link_flags,
+                sha256_hex: new_sha,
+            })
+        } else {
+            updated_bindings.push(b)
+        }
+        i = i + 1u64
+    }
+    if !found_tgt {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"target not found in lockfile\"}\n") }
+        else { std.sys.Stdio.write_err("switch: target `${tgt}` not found in `${lpath}`\n") }
+        return 1u8
+    }
+
+    let new_lock: PluggerLock = PluggerLock { schema_version: 1u32, bindings: updated_bindings }
+    let after_txt: str = render_lockfile_json(new_lock)
+    let after_sha: str = sha256_hex(after_txt)
+    let cid: CorrelationId = CorrelationId.mint()
+    let rid: str = "rcpt-"
+    rid.push(plug_str_slice(sha256_hex(cid.to_hex()), 0u64, 16u64))
+
+    let mem: ReceiptMemento = ReceiptMemento {
+        receipt_id: rid,
+        lock_path: lpath,
+        target: tgt,
+        from_provider: from_pid,
+        to_provider: cat.provider_id,
+        before_sha256: before_sha,
+        after_sha256: after_sha,
+        before_content: before_txt,
+    }
+    if !write_receipt_memento(root, mem) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"failed writing receipt\"}\n") }
+        else { std.sys.Stdio.write_err("switch: failed writing receipt\n") }
+        return 1u8
+    }
+    if !std.sys.Fs.write_str(lpath, after_txt) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"failed writing lockfile\"}\n") }
+        else { std.sys.Stdio.write_err("switch: failed writing lockfile\n") }
+        return 1u8
+    }
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":true,\"receipt_id\":\""
+        arch_push_json_esc(mut out, rid)
+        out.push("\",\"target\":\""); arch_push_json_esc(mut out, tgt)
+        out.push("\",\"from_provider\":\""); arch_push_json_esc(mut out, from_pid)
+        out.push("\",\"to_provider\":\""); arch_push_json_esc(mut out, cat.provider_id)
+        out.push("\",\"before_sha256\":\""); out.push(before_sha)
+        out.push("\",\"after_sha256\":\""); out.push(after_sha)
+        out.push("\"}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        std.sys.Stdio.write_out("switched ${tgt}: ${from_pid} -> ${cat.provider_id} (receipt ${rid})\n")
+    }
+    0u8
+}
+
+pub fn cmd_rollback(root: str, receipt_id: str, json_mode: bool) -> u8 {
+    let mem: ReceiptMemento = match read_receipt_memento(root, receipt_id) {
+        .Ok(m) => m,
+        .Err(e) => {
+            if json_mode { let o: str = "{\"schema_version\":1,\"ok\":false,\"error\":\""; arch_push_json_esc(mut o, e); o.push("\"}\n"); std.sys.Stdio.write_out(o) }
+            else { std.sys.Stdio.write_err("rollback: ${e}\n") }
+            return 1u8
+        },
+    }
+    // EIP Idempotent Receiver: already restored byte-for-byte -> no-op success
+    if std.sys.Fs.exists(mem.lock_path) && sha256_hex(std.sys.Fs.read_str(mem.lock_path)) == mem.before_sha256 {
+        if json_mode {
+            let out: str = "{\"schema_version\":1,\"ok\":true,\"receipt_id\":\""
+            arch_push_json_esc(mut out, mem.receipt_id)
+            out.push("\",\"restored\":false,\"already_restored\":true,\"sha256\":\"")
+            out.push(mem.before_sha256)
+            out.push("\"}\n")
+            std.sys.Stdio.write_out(out)
+        } else {
+            std.sys.Stdio.write_out("rollback ${mem.receipt_id}: already restored (idempotent)\n")
+        }
+        return 0u8
+    }
+    if sha256_hex(mem.before_content) != mem.before_sha256 {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"receipt memento checksum mismatch\"}\n") }
+        else { std.sys.Stdio.write_err("rollback: receipt memento corrupted\n") }
+        return 1u8
+    }
+    if !std.sys.Fs.write_str(mem.lock_path, mem.before_content) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"failed restoring lockfile\"}\n") }
+        else { std.sys.Stdio.write_err("rollback: failed writing ${mem.lock_path}\n") }
+        return 1u8
+    }
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":true,\"receipt_id\":\""
+        arch_push_json_esc(mut out, mem.receipt_id)
+        out.push("\",\"restored\":true,\"already_restored\":false,\"sha256\":\"")
+        out.push(mem.before_sha256)
+        out.push("\"}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        std.sys.Stdio.write_out("rollback ${mem.receipt_id}: restored ${mem.lock_path} (${mem.before_sha256})\n")
+    }
+    0u8
+}
+
+// ---- Verification, TCK & 4-OS Cross-Compile Matrix ----
+
+pub fn cmd_verify(root: str, lock_path_in: str, app_path_in: str, target: str, json_mode: bool) -> u8 {
+    let lpath: str = if lock_path_in.len() > 0u64 { lock_path_in } else { arch_path_join(root, "examples/hello_shell/plugger.lock") }
+    let apath: str = if app_path_in.len() > 0u64 { app_path_in } else { arch_path_join(root, "examples/hello_shell/main.ferro") }
+    let tgt: str = if target.len() > 0u64 { target } else { "macos-arm64" }
+    if !arch_is_safe_arg(lpath) || !arch_is_safe_arg(apath) || !arch_is_safe_arg(tgt) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"unsafe path or target argument\"}\n") }
+        return 1u8
+    }
+    let gv: AstGovernanceVisitor = run_governance_scan(root)
+    let gov_ok: bool = gv.violations.len() == 0u64
+    let ferro: str = resolve_ferro_compiler()
+    let chk_out: str = std.sys.Process.capture_sh("'${ferro}' check --json --target '${tgt}' --plugger '${lpath}' '${apath}' 2>&1")
+    let chk_ok: bool = chk_out.contains("\"ok\":true")
+    let ok: bool = gov_ok && chk_ok
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":"
+        if ok { out.push("true") } else { out.push("false") }
+        out.push(",\"governance_ok\":"); if gov_ok { out.push("true") } else { out.push("false") }
+        out.push(",\"check_ok\":"); if chk_ok { out.push("true") } else { out.push("false") }
+        out.push(",\"target\":\""); arch_push_json_esc(mut out, tgt)
+        out.push("\"}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        std.sys.Stdio.write_out("verify(${tgt}): governance_ok=${gov_ok} check_ok=${chk_ok}\n")
+    }
+    if ok { 0u8 } else { 1u8 }
+}
+
+pub fn cmd_tck(root: str, lock_path_in: str, app_path_in: str, json_mode: bool) -> u8 {
+    let lpath: str = if lock_path_in.len() > 0u64 { lock_path_in } else { arch_path_join(root, "examples/hello_shell/plugger.lock") }
+    let apath: str = if app_path_in.len() > 0u64 { app_path_in } else { arch_path_join(root, "examples/hello_shell/main.ferro") }
+    if !arch_is_safe_arg(lpath) || !arch_is_safe_arg(apath) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"unsafe path\"}\n") }
+        return 1u8
+    }
+    let ferro: str = resolve_ferro_compiler()
+    let tmp_bin: str = "/tmp/ferro_arch_tck_${std.perf.now_ns()}"
+    let brc: i32 = std.sys.Process.exec_sh("'${ferro}' build --plugger '${lpath}' '${apath}' -o '${tmp_bin}' >/dev/null 2>&1")
+    if brc != 0i32 {
+        let _ = std.sys.Fs.remove(tmp_bin)
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"tck build failed\"}\n") }
+        else { std.sys.Stdio.write_err("tck: build failed\n") }
+        return 1u8
+    }
+    let run_out: str = std.sys.Process.capture_sh("'${tmp_bin}' --headless --tck --json")
+    let _ = std.sys.Fs.remove(tmp_bin)
+    let ok: bool = run_out.contains("\"tck_passed\":6") && run_out.contains("\"tck_failed\":0")
+    if json_mode {
+        if run_out.len() > 0u64 { std.sys.Stdio.write_out(run_out) }
+        else { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"empty tck output\"}\n") }
+    } else {
+        std.sys.Stdio.write_out("tck: ok=${ok} -> ${run_out}")
+    }
+    if ok { 0u8 } else { 1u8 }
+}
+
+priv fn matrix_one(ferro: str, lock: str, app: str, tgt: str, tag: str) -> bool {
+    let tmp: str = "/tmp/ferro_arch_mat_${tag}_${std.perf.now_ns()}"
+    let rc: i32 = std.sys.Process.exec_sh("'${ferro}' build --target '${tgt}' --plugger '${lock}' '${app}' -o '${tmp}' >/dev/null 2>&1")
+    let _ = std.sys.Fs.remove(tmp)
+    rc == 0i32
+}
+
+pub fn cmd_matrix(root: str, json_mode: bool) -> u8 {
+    let ferro: str = resolve_ferro_compiler()
+    let l_os: str = arch_path_join(root, "examples/hello_shell/plugger.lock")
+    let l_tui: str = arch_path_join(root, "examples/hello_shell/plugger.tui.lock")
+    let app: str = arch_path_join(root, "examples/hello_shell/main.ferro")
+    if !arch_is_safe_arg(l_os) || !arch_is_safe_arg(l_tui) || !arch_is_safe_arg(app) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"unsafe path\"}\n") }
+        return 1u8
+    }
+    let m_mac: bool = matrix_one(ferro, l_os, app, "macos-arm64", "mac")
+    let m_lx64: bool = matrix_one(ferro, l_os, app, "linux-x86_64", "lx64")
+    let m_la64: bool = matrix_one(ferro, l_os, app, "linux-aarch64", "la64")
+    let m_win: bool = matrix_one(ferro, l_os, app, "windows-x86_64", "win")
+    let m_wasm: bool = matrix_one(ferro, l_os, app, "wasm32", "wasm")
+    let m_tui: bool = matrix_one(ferro, l_tui, app, "macos-arm64", "tui")
+    let ok: bool = m_mac && m_lx64 && m_la64 && m_win && m_wasm && m_tui
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":"
+        if ok { out.push("true") } else { out.push("false") }
+        out.push(",\"targets\":{\"macos-arm64\":"); if m_mac { out.push("true") } else { out.push("false") }
+        out.push(",\"linux-x86_64\":"); if m_lx64 { out.push("true") } else { out.push("false") }
+        out.push(",\"linux-aarch64\":"); if m_la64 { out.push("true") } else { out.push("false") }
+        out.push(",\"windows-x86_64\":"); if m_win { out.push("true") } else { out.push("false") }
+        out.push(",\"wasm32\":"); if m_wasm { out.push("true") } else { out.push("false") }
+        out.push(",\"shell-tui\":"); if m_tui { out.push("true") } else { out.push("false") }
+        out.push("}}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        std.sys.Stdio.write_out("matrix: macos=${m_mac} linux-x64=${m_lx64} linux-arm64=${m_la64} win64=${m_win} wasm32=${m_wasm} tui=${m_tui}\n")
+    }
+    if ok { 0u8 } else { 1u8 }
+}

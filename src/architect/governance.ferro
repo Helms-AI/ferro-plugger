@@ -1,0 +1,459 @@
+// Ferro Architect — GoF Single-Pass AST Governance Visitor, Analyzer & Context Card.
+// Enforces boundary rules (G001..G004) across the repository in <= 25 ms.
+namespace plugger.architect;
+
+pub fn arch_push_json_esc(mut out: str, s: str) {
+    let i: u64 = 0u64
+    let n: u64 = s.len()
+    while i < n {
+        let b: u8 = s.byte(i)
+        if b == 34u8 { out.push("\\\"") }
+        else if b == 92u8 { out.push("\\\\") }
+        else if b == 10u8 { out.push("\\n") }
+        else if b == 13u8 { out.push("\\r") }
+        else if b == 9u8 { out.push("\\t") }
+        else if b < 32u8 { out.push(" ") }
+        else { out.push_byte(b) }
+        i = i + 1u64
+    }
+}
+
+pub fn arch_is_safe_arg(s: str) -> bool {
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = s.byte(i)
+        let ok: bool = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8)
+            || b == 95u8 || b == 46u8 || b == 47u8 || b == 45u8 || b == 58u8 || b == 64u8
+        if !ok { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn arch_path_join(a: str, b: str) -> str {
+    if b.len() > 0u64 && b.byte(0u64) == 47u8 { return b }
+    if a.len() == 0u64 || a == "." { return b }
+    let out: str = a.clone()
+    if out.byte(out.len() - 1u64) != 47u8 { out.push_byte(47u8) }
+    out.push(b)
+    out
+}
+
+pub fn arch_dirname(p: str) -> str {
+    let i: u64 = p.len()
+    while i > 0u64 {
+        i = i - 1u64
+        if p.byte(i) == 47u8 {
+            if i == 0u64 { return "/" }
+            return plug_str_slice(p, 0u64, i)
+        }
+    }
+    "."
+}
+
+pub fn arch_ends_with(s: str, suf: str) -> bool {
+    let sn: u64 = s.len()
+    let pn: u64 = suf.len()
+    if sn < pn { return false }
+    let off: u64 = sn - pn
+    let i: u64 = 0u64
+    while i < pn {
+        if s.byte(off + i) != suf.byte(i) { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn arch_list_repo_files(root: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    if !arch_is_safe_arg(root) { return out }
+    let raw: str = std.sys.Process.capture_sh(
+        "find '${root}' -maxdepth 5 -not -path '*/.git*' -not -path '*/target*' -not -path '*/.ferro-plugger*' -type f 2>/dev/null"
+    )
+    let lines: Vec<str> = raw.split("\n")
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let ln: str = lines[i].trim()
+        if ln.len() > 0u64 { out.push(ln) }
+        i = i + 1u64
+    }
+    let n: u64 = out.len()
+    let si: u64 = 1u64
+    while si < n {
+        let key: str = out[si]
+        let sj: u64 = si
+        while sj > 0u64 && match out[sj - 1u64].cmp(key) { .Greater => true, _ => false } {
+            out[sj] = out[sj - 1u64]
+            sj = sj - 1u64
+        }
+        out[sj] = key
+        si = si + 1u64
+    }
+    out
+}
+
+// ---- GoF Visitor: AstGovernanceVisitor ----
+
+pub struct GovernanceViolation {
+    pub rule: str,
+    pub file: str,
+    pub line: u64,
+    pub col: u64,
+    pub message: str,
+}
+
+pub struct AstGovernanceVisitor {
+    pub files_scanned: u64,
+    pub violations: Vec<GovernanceViolation>,
+}
+
+pub fn AstGovernanceVisitor.new() -> AstGovernanceVisitor {
+    AstGovernanceVisitor {
+        files_scanned: 0u64,
+        violations: Vec.new(),
+    }
+}
+
+priv fn is_ident_byte(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+}
+
+priv fn match_word_at(txt: str, pos: u64, word: str) -> bool {
+    let wn: u64 = word.len()
+    let n: u64 = txt.len()
+    if pos + wn > n { return false }
+    if pos > 0u64 && is_ident_byte(txt.byte(pos - 1u64)) { return false }
+    if pos + wn < n && is_ident_byte(txt.byte(pos + wn)) { return false }
+    let k: u64 = 0u64
+    while k < wn {
+        if txt.byte(pos + k) != word.byte(k) { return false }
+        k = k + 1u64
+    }
+    true
+}
+
+priv fn is_forbidden_non_ferro(path: str) -> bool {
+    arch_ends_with(path, ".c") || arch_ends_with(path, ".h") || arch_ends_with(path, ".rs")
+        || arch_ends_with(path, ".py") || arch_ends_with(path, ".sh")
+        || arch_ends_with(path, ".js") || arch_ends_with(path, ".ts")
+}
+
+priv fn check_bleed_token(path: str, txt: str, pos: u64) -> str {
+    let is_mac: bool = path.contains("shell_macos_wkwebview/")
+    let is_lin: bool = path.contains("shell_linux_webkitgtk/")
+    let is_win: bool = path.contains("shell_windows_webview2/")
+    let is_wasm: bool = path.contains("shell_web_wasm32/")
+    if !is_mac && (match_word_at(txt, pos, "objc_msgSend") || match_word_at(txt, pos, "objc_getClass")) {
+        return "macOS ObjC symbol outside shell_macos_wkwebview"
+    }
+    if !is_lin && (match_word_at(txt, pos, "webkit_web_view_new") || match_word_at(txt, pos, "gtk_window_new")) {
+        return "Linux WebKitGTK symbol outside shell_linux_webkitgtk"
+    }
+    if !is_win && (match_word_at(txt, pos, "CreateWindowExA") || match_word_at(txt, pos, "CreateCoreWebView2EnvironmentWithOptions")) {
+        return "Windows WebView2 symbol outside shell_windows_webview2"
+    }
+    if !is_wasm && match_word_at(txt, pos, "dom_open") {
+        return "WASM32 DOM symbol outside shell_web_wasm32"
+    }
+    ""
+}
+
+impl AstGovernanceVisitor {
+    fn push_violation(mut self, rule: str, file: str, line: u64, col: u64, msg: str) {
+        self.violations.push(GovernanceViolation {
+            rule: rule,
+            file: file,
+            line: line,
+            col: col,
+            message: msg,
+        })
+    }
+
+    fn visit_ferro_source(mut self, path: str, txt: str) {
+        let is_app_or_core: bool = path.contains("examples/") || path.contains("src/plugger/")
+        let is_provider: bool = path.contains("providers/")
+        let n: u64 = txt.len()
+        let i: u64 = 0u64
+        let line: u64 = 1u64
+        let col: u64 = 1u64
+        while i < n {
+            let b: u8 = txt.byte(i)
+            // Skip line comments
+            if b == 47u8 && i + 1u64 < n && txt.byte(i + 1u64) == 47u8 {
+                while i < n && txt.byte(i) != 10u8 { i = i + 1u64 }
+                continue
+            }
+            // Skip string literals
+            if b == 34u8 {
+                i = i + 1u64
+                col = col + 1u64
+                while i < n {
+                    let sb: u8 = txt.byte(i)
+                    if sb == 92u8 && i + 1u64 < n {
+                        i = i + 2u64
+                        col = col + 2u64
+                        continue
+                    }
+                    if sb == 10u8 {
+                        line = line + 1u64
+                        col = 1u64
+                        i = i + 1u64
+                        continue
+                    }
+                    i = i + 1u64
+                    col = col + 1u64
+                    if sb == 34u8 { break }
+                }
+                continue
+            }
+            if b == 10u8 {
+                line = line + 1u64
+                col = 1u64
+                i = i + 1u64
+                continue
+            }
+            // G002: Zero `extern fn` in app or core kernel code
+            if is_app_or_core && b == 101u8 && match_word_at(txt, i, "extern") {
+                let p: u64 = i + 6u64
+                while p < n && (txt.byte(p) == 32u8 || txt.byte(p) == 9u8) { p = p + 1u64 }
+                if p < n && txt.byte(p) == 34u8 {
+                    p = p + 1u64
+                    while p < n && txt.byte(p) != 34u8 { p = p + 1u64 }
+                    if p < n { p = p + 1u64 }
+                    while p < n && (txt.byte(p) == 32u8 || txt.byte(p) == 9u8) { p = p + 1u64 }
+                }
+                if match_word_at(txt, p, "fn") {
+                    self.push_violation("G002", path, line, col, "forbidden extern fn outside providers/")
+                }
+            }
+            // G003: Zero cross-OS provider symbol bleed
+            if is_provider && is_ident_byte(b) && (i == 0u64 || !is_ident_byte(txt.byte(i - 1u64))) {
+                let bmsg: str = check_bleed_token(path, txt, i)
+                if bmsg.len() > 0u64 {
+                    self.push_violation("G003", path, line, col, bmsg)
+                }
+            }
+            i = i + 1u64
+            col = col + 1u64
+        }
+    }
+
+    fn visit_lockfile(mut self, path: str, txt: str) {
+        if !path.contains("examples/") { return () }
+        match parse_lockfile(txt) {
+            .Err(e) => {
+                self.push_violation("G004", path, 1u64, 1u64, e)
+            },
+            .Ok(lock) => {
+                let dir: str = arch_dirname(path)
+                let bi: u64 = 0u64
+                while bi < lock.bindings.len() {
+                    let b: ProviderBinding = lock.bindings[bi]
+                    if b.sha256_hex.len() > 0u64 && !verify_binding_sha256(b, dir) {
+                        let msg: str = "lockfile SHA-256 mismatch for target "
+                        msg.push(b.target)
+                        self.push_violation("G004", path, 1u64, 1u64, msg)
+                    }
+                    bi = bi + 1u64
+                }
+            },
+        }
+    }
+
+    fn visit_file(mut self, path: str) {
+        self.files_scanned = self.files_scanned + 1u64
+        if is_forbidden_non_ferro(path) {
+            self.push_violation("G001", path, 1u64, 1u64, "forbidden non-Ferro source or script file")
+            return ()
+        }
+        if arch_ends_with(path, ".ferro") {
+            let txt: str = std.sys.Fs.read_str(path)
+            self.visit_ferro_source(path, txt)
+        } else if arch_ends_with(path, ".lock") {
+            let txt: str = std.sys.Fs.read_str(path)
+            self.visit_lockfile(path, txt)
+        }
+    }
+}
+
+pub fn run_governance_scan(root: str) -> AstGovernanceVisitor {
+    let v: AstGovernanceVisitor = AstGovernanceVisitor.new()
+    let files: Vec<str> = arch_list_repo_files(root)
+    let i: u64 = 0u64
+    while i < files.len() {
+        v.visit_file(files[i])
+        i = i + 1u64
+    }
+    v
+}
+
+pub fn cmd_governance(root: str, json_mode: bool) -> u8 {
+    let t0: u64 = std.perf.now_ns()
+    let v: AstGovernanceVisitor = run_governance_scan(root)
+    let dt_ms: u64 = std.perf.now_ns().wrapping_sub(t0) / 1000000u64
+    let ok: bool = v.violations.len() == 0u64
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":"
+        if ok { out.push("true") } else { out.push("false") }
+        out.push(",\"files_scanned\":")
+        out.push_u64(v.files_scanned)
+        out.push(",\"duration_ms\":")
+        out.push_u64(dt_ms)
+        out.push(",\"violations\":[")
+        let i: u64 = 0u64
+        while i < v.violations.len() {
+            if i > 0u64 { out.push(",") }
+            let gv: GovernanceViolation = v.violations[i]
+            out.push("{\"rule\":\"")
+            arch_push_json_esc(mut out, gv.rule)
+            out.push("\",\"file\":\"")
+            arch_push_json_esc(mut out, gv.file)
+            out.push("\",\"line\":")
+            out.push_u64(gv.line)
+            out.push(",\"col\":")
+            out.push_u64(gv.col)
+            out.push(",\"message\":\"")
+            arch_push_json_esc(mut out, gv.message)
+            out.push("\"}")
+            i = i + 1u64
+        }
+        out.push("]}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        if ok {
+            std.sys.Stdio.write_out("governance: ok (${v.files_scanned} files scanned in ${dt_ms} ms, 0 violations)\n")
+        } else {
+            let i: u64 = 0u64
+            while i < v.violations.len() {
+                let gv: GovernanceViolation = v.violations[i]
+                std.sys.Stdio.write_out("${gv.file}:${gv.line}:${gv.col}: [${gv.rule}] ${gv.message}\n")
+                i = i + 1u64
+            }
+        }
+    }
+    if ok { 0u8 } else { 1u8 }
+}
+
+priv fn count_lines(txt: str) -> u64 {
+    let n: u64 = txt.len()
+    if n == 0u64 { return 0u64 }
+    let lines: u64 = 1u64
+    let i: u64 = 0u64
+    while i < n {
+        if txt.byte(i) == 10u8 { lines = lines + 1u64 }
+        i = i + 1u64
+    }
+    lines
+}
+
+pub fn cmd_analyze(root: str, json_mode: bool) -> u8 {
+    let t0: u64 = std.perf.now_ns()
+    let files: Vec<str> = arch_list_repo_files(root)
+    let ferro_files: u64 = 0u64
+    let total_loc: u64 = 0u64
+    let core_files: u64 = 0u64
+    let provider_files: u64 = 0u64
+    let example_files: u64 = 0u64
+    let architect_files: u64 = 0u64
+    let test_files: u64 = 0u64
+    let lock_files: u64 = 0u64
+
+    let i: u64 = 0u64
+    while i < files.len() {
+        let p: str = files[i]
+        if arch_ends_with(p, ".ferro") {
+            ferro_files = ferro_files + 1u64
+            total_loc = total_loc + count_lines(std.sys.Fs.read_str(p))
+            if p.contains("src/plugger/") { core_files = core_files + 1u64 }
+            else if p.contains("providers/") { provider_files = provider_files + 1u64 }
+            else if p.contains("examples/") { example_files = example_files + 1u64 }
+            else if p.contains("src/architect/") { architect_files = architect_files + 1u64 }
+            else if p.contains("tests/") { test_files = test_files + 1u64 }
+        } else if arch_ends_with(p, ".lock") {
+            lock_files = lock_files + 1u64
+        }
+        i = i + 1u64
+    }
+    let dt_ms: u64 = std.perf.now_ns().wrapping_sub(t0) / 1000000u64
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":true,\"root\":\""
+        arch_push_json_esc(mut out, root)
+        out.push("\",\"ferro_files\":"); out.push_u64(ferro_files)
+        out.push(",\"total_loc\":"); out.push_u64(total_loc)
+        out.push(",\"layers\":{\"plugger_core\":"); out.push_u64(core_files)
+        out.push(",\"providers\":"); out.push_u64(provider_files)
+        out.push(",\"examples\":"); out.push_u64(example_files)
+        out.push(",\"architect\":"); out.push_u64(architect_files)
+        out.push(",\"tests\":"); out.push_u64(test_files)
+        out.push(",\"lockfiles\":"); out.push_u64(lock_files)
+        out.push("},\"duration_ms\":"); out.push_u64(dt_ms)
+        out.push("}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        std.sys.Stdio.write_out("analyze: ${ferro_files} .ferro files (${total_loc} LOC), ${provider_files} providers, ${lock_files} lockfiles in ${dt_ms} ms\n")
+    }
+    0u8
+}
+
+pub fn cmd_context(root: str, target: str, lock_path_in: str, json_mode: bool) -> u8 {
+    let tgt: str = if target.len() > 0u64 { target } else { "macos-arm64" }
+    let lpath: str = if lock_path_in.len() > 0u64 { lock_path_in } else { arch_path_join(root, "examples/hello_shell/plugger.lock") }
+    if !std.sys.Fs.exists(lpath) {
+        if json_mode {
+            std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"lockfile not found\"}\n")
+        } else {
+            std.sys.Stdio.write_err("context: lockfile not found at ${lpath}\n")
+        }
+        return 1u8
+    }
+    let lock_txt: str = std.sys.Fs.read_str(lpath)
+    let lock: PluggerLock = match parse_lockfile(lock_txt) {
+        .Ok(l) => l,
+        .Err(e) => {
+            if json_mode {
+                let eo: str = "{\"schema_version\":1,\"ok\":false,\"error\":\""
+                arch_push_json_esc(mut eo, e); eo.push("\"}\n")
+                std.sys.Stdio.write_out(eo)
+            } else {
+                std.sys.Stdio.write_err("context: ${e}\n")
+            }
+            return 1u8
+        },
+    }
+    let b: ProviderBinding = match resolve_binding(lock, tgt) {
+        .Ok(v) => v,
+        .Err(e) => {
+            if json_mode {
+                let eo: str = "{\"schema_version\":1,\"ok\":false,\"error\":\""
+                arch_push_json_esc(mut eo, e); eo.push("\"}\n")
+                std.sys.Stdio.write_out(eo)
+            } else {
+                std.sys.Stdio.write_err("context: ${e}\n")
+            }
+            return 1u8
+        },
+    }
+    let sha_ok: bool = verify_binding_sha256(b, arch_dirname(lpath))
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":true,\"contract_id\":\""
+        arch_push_json_esc(mut out, b.contract_id)
+        out.push("\",\"target\":\""); arch_push_json_esc(mut out, b.target)
+        out.push("\",\"provider_id\":\""); arch_push_json_esc(mut out, b.provider_id)
+        out.push("\",\"version\":\""); out.push(semver_to_str(b.version))
+        out.push("\",\"sha256_verified\":")
+        if sha_ok { out.push("true") } else { out.push("false") }
+        out.push(",\"factory\":\"platform_create_shell() -> PlatformShell\",\"trait\":\"ShellProvider\",\"methods\":[\"capabilities\",\"open\",\"load_html\",\"eval_js\",\"run_loop\",\"close\"],\"link_flags\":[")
+        let fi: u64 = 0u64
+        while fi < b.link_flags.len() {
+            if fi > 0u64 { out.push(",") }
+            out.push("\""); arch_push_json_esc(mut out, b.link_flags[fi]); out.push("\"")
+            fi = fi + 1u64
+        }
+        out.push("],\"rules\":[\"G001:pure-ferro-only\",\"G002:no-extern-in-app-or-core\",\"G003:no-cross-os-bleed\",\"G004:sha256-lockfile\"]}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        std.sys.Stdio.write_out("contract=${b.contract_id} target=${b.target} provider=${b.provider_id} v${semver_to_str(b.version)} sha256_verified=${sha_ok}\n")
+    }
+    0u8
+}

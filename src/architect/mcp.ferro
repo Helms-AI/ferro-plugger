@@ -1,0 +1,153 @@
+// Ferro Architect — Stdio JSON-RPC 2.0 MCP Server (Strict MCP -> CLI Subprocess Boundary).
+// Handles initialize, notifications/initialized, tools/list, and tools/call for 8 plugger_* tools.
+namespace plugger.architect;
+
+priv fn json_extract_raw_id(line: str) -> str {
+    let pos: u64 = line.find("\"id\":")
+    if pos >= line.len() { return "" }
+    let p: u64 = pos + 5u64
+    let n: u64 = line.len()
+    while p < n && (line.byte(p) == 32u8 || line.byte(p) == 9u8) { p = p + 1u64 }
+    if p >= n { return "" }
+    if line.byte(p) == 34u8 {
+        let e: u64 = p + 1u64
+        while e < n && line.byte(e) != 34u8 {
+            if line.byte(e) == 92u8 && e + 1u64 < n { e = e + 2u64 } else { e = e + 1u64 }
+        }
+        if e < n { e = e + 1u64 }
+        return plug_str_slice(line, p, e)
+    }
+    let e: u64 = p
+    while e < n {
+        let b: u8 = line.byte(e)
+        if b == 44u8 || b == 125u8 || b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { break }
+        e = e + 1u64
+    }
+    plug_str_slice(line, p, e)
+}
+
+priv fn mcp_emit_result(id_raw: str, result_json: str) {
+    let out: str = "{\"jsonrpc\":\"2.0\",\"id\":"
+    out.push(id_raw)
+    out.push(",\"result\":")
+    out.push(result_json)
+    out.push("}\n")
+    std.sys.Stdio.write_out(out)
+}
+
+priv fn mcp_emit_error(id_raw: str, code: str, msg: str) {
+    let out: str = "{\"jsonrpc\":\"2.0\",\"id\":"
+    out.push(id_raw)
+    out.push(",\"error\":{\"code\":")
+    out.push(code)
+    out.push(",\"message\":\"")
+    arch_push_json_esc(mut out, msg)
+    out.push("\"}}\n")
+    std.sys.Stdio.write_out(out)
+}
+
+priv fn mcp_tools_list_json() -> str {
+    "{\"tools\":[{\"name\":\"plugger_analyze\",\"description\":\"Analyze ferro-plugger workspace layers and LOC\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_context\",\"description\":\"Return token-budgeted @ferro/shell@1 contract card for a target\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"target\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_governance\",\"description\":\"Run single-pass AST governance rules (G001-G004)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_switch\",\"description\":\"Switch target provider in plugger.lock with SHA-256 receipt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"lock\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"},\"provider\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}},\"required\":[\"target\",\"provider\"]}},{\"name\":\"plugger_rollback\",\"description\":\"Idempotently restore plugger.lock from a SHA-256 receipt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"receipt_id\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}},\"required\":[\"receipt_id\"]}},{\"name\":\"plugger_verify\",\"description\":\"Run governance + ferro check --json --plugger\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"target\":{\"type\":\"string\"},\"lock\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_tck\",\"description\":\"Build and run @ferro/shell@1 6-check TCK\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"lock\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_matrix\",\"description\":\"Cross-compile hello_shell across macOS/Linux/Win64/WASM32/TUI\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}}]}"
+}
+
+priv fn mcp_delegate_cli(self_exe: str, args_str: str) -> str {
+    let cmd: str = "'"
+    cmd.push(self_exe)
+    cmd.push("' ")
+    cmd.push(args_str)
+    std.sys.Process.capture_sh(cmd).trim()
+}
+
+priv fn mcp_handle_tool_call(self_exe: str, id_raw: str, line: str) {
+    let tname: str = json_extract_str_field(line, "name")
+    let root: str = json_extract_str_field(line, "root")
+    let target: str = json_extract_str_field(line, "target")
+    let lock_p: str = json_extract_str_field(line, "lock")
+    let prov: str = json_extract_str_field(line, "provider")
+    let rid: str = json_extract_str_field(line, "receipt_id")
+
+    if !arch_is_safe_arg(self_exe) || !arch_is_safe_arg(root) || !arch_is_safe_arg(target)
+        || !arch_is_safe_arg(lock_p) || !arch_is_safe_arg(prov) || !arch_is_safe_arg(rid) {
+        mcp_emit_error(id_raw, "-32602", "unsafe argument rejected")
+        return ()
+    }
+
+    let cmd_args: str = ""
+    if tname == "plugger_analyze" {
+        cmd_args = "analyze --json"
+        if root.len() > 0u64 { cmd_args.push(" --root '"); cmd_args.push(root); cmd_args.push("'") }
+    } else if tname == "plugger_context" {
+        cmd_args = "context"
+        if target.len() > 0u64 { cmd_args.push(" '"); cmd_args.push(target); cmd_args.push("'") }
+        cmd_args.push(" --json")
+        if root.len() > 0u64 { cmd_args.push(" --root '"); cmd_args.push(root); cmd_args.push("'") }
+    } else if tname == "plugger_governance" {
+        cmd_args = "governance --json"
+        if root.len() > 0u64 { cmd_args.push(" --root '"); cmd_args.push(root); cmd_args.push("'") }
+    } else if tname == "plugger_switch" {
+        cmd_args = "switch --json"
+        if root.len() > 0u64 { cmd_args.push(" --root '"); cmd_args.push(root); cmd_args.push("'") }
+        if lock_p.len() > 0u64 { cmd_args.push(" --lock '"); cmd_args.push(lock_p); cmd_args.push("'") }
+        if target.len() > 0u64 { cmd_args.push(" --target '"); cmd_args.push(target); cmd_args.push("'") }
+        if prov.len() > 0u64 { cmd_args.push(" --provider '"); cmd_args.push(prov); cmd_args.push("'") }
+    } else if tname == "plugger_rollback" {
+        cmd_args = "rollback '"
+        cmd_args.push(rid)
+        cmd_args.push("' --json")
+        if root.len() > 0u64 { cmd_args.push(" --root '"); cmd_args.push(root); cmd_args.push("'") }
+    } else if tname == "plugger_verify" {
+        cmd_args = "verify --json"
+        if root.len() > 0u64 { cmd_args.push(" --root '"); cmd_args.push(root); cmd_args.push("'") }
+        if lock_p.len() > 0u64 { cmd_args.push(" --lock '"); cmd_args.push(lock_p); cmd_args.push("'") }
+        if target.len() > 0u64 { cmd_args.push(" --target '"); cmd_args.push(target); cmd_args.push("'") }
+    } else if tname == "plugger_tck" {
+        cmd_args = "tck --json"
+        if root.len() > 0u64 { cmd_args.push(" --root '"); cmd_args.push(root); cmd_args.push("'") }
+        if lock_p.len() > 0u64 { cmd_args.push(" --lock '"); cmd_args.push(lock_p); cmd_args.push("'") }
+    } else if tname == "plugger_matrix" {
+        cmd_args = "matrix --json"
+        if root.len() > 0u64 { cmd_args.push(" --root '"); cmd_args.push(root); cmd_args.push("'") }
+    } else {
+        mcp_emit_error(id_raw, "-32601", "unknown MCP tool")
+        return ()
+    }
+
+    let cli_out: str = mcp_delegate_cli(self_exe, cmd_args)
+    let is_err: bool = cli_out.len() == 0u64 || cli_out.contains("\"ok\":false")
+    let res: str = "{\"content\":[{\"type\":\"text\",\"text\":\""
+    arch_push_json_esc(mut res, cli_out)
+    res.push("\"}],\"isError\":")
+    if is_err { res.push("true") } else { res.push("false") }
+    res.push("}")
+    mcp_emit_result(id_raw, res)
+}
+
+pub fn cmd_mcp(self_exe: str) -> u8 {
+    while true {
+        match std.sys.Stdio.read_line() {
+            .None => { break },
+            .Some(raw) => {
+                let line: str = raw.trim()
+                if line.len() == 0u64 { continue }
+                let id_raw: str = json_extract_raw_id(line)
+                let method: str = json_extract_str_field(line, "method")
+                if id_raw.len() == 0u64 { continue }
+                if method == "initialize" {
+                    mcp_emit_result(
+                        id_raw,
+                        "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"ferro-architect\",\"version\":\"0.2.0\"}}",
+                    )
+                } else if method == "tools/list" {
+                    mcp_emit_result(id_raw, mcp_tools_list_json())
+                } else if method == "tools/call" {
+                    mcp_handle_tool_call(self_exe, id_raw, line)
+                } else if method == "ping" {
+                    mcp_emit_result(id_raw, "{}")
+                } else {
+                    mcp_emit_error(id_raw, "-32601", "method not found")
+                }
+            },
+        }
+    }
+    0u8
+}
