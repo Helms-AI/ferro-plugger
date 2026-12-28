@@ -499,8 +499,28 @@ struct FerroPluggerContentView: View {
     }
 }
 
+@MainActor
+final class FerroPluggerAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            for window in NSApplication.shared.windows {
+                window.makeKeyAndOrderFront(nil)
+                window.orderFrontRegardless()
+            }
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+}
+
 @main
 struct FerroPluggerSwiftUIApp: App {
+    @NSApplicationDelegateAdaptor(FerroPluggerAppDelegate.self) private var appDelegate
     @State private var model = FerroShellModel()
 
     var body: some Scene {
