@@ -1,0 +1,7 @@
+target/
+.ferro-plugger/receipts/
+*.o
+*.obj
+*.wasm
+*.ll
+.DS_Store
