@@ -25,11 +25,12 @@ pub fn main() -> u8 {
         },
     }
 
+    let html_doc: str = "<style>body{margin:0;height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e6edf3;font:14px -apple-system,sans-serif}.c{padding:28px 32px;border-radius:12px;background:#121826;border:1px solid #243047}small{color:#7dd3fc;font:12px monospace}h1{margin:8px 0}p{color:#9fb0c8}</style><div class=c><small>Ferro Plugger · @ferro/shell@1</small><h1>Hello from Pure-Ferro WKWebView</h1><p>67 KB native ARM64 · 0 C files · 0 vtables · 1.4 us 9-stage GoF+EIP kernel</p></div>"
     let spec: ShellWindowSpec = ShellWindowSpec {
         title: "Ferro Plugger Shell",
         width: 960u32,
         height: 640u32,
-        initial_html: "<html><body><h1>Ferro Plugger</h1><p>Zero-C compile-time DI shell.</p></body></html>",
+        initial_html: html_doc,
         headless: headless,
     }
     let open_res: Result<PluggerEnvelope, str> = kernel_dispatch(mut k, mut sh, ShellCommand.Open { spec: spec })
@@ -38,7 +39,7 @@ pub fn main() -> u8 {
     let nav_res: Result<PluggerEnvelope, str> = kernel_dispatch(
         mut k,
         mut sh,
-        ShellCommand.NavigateHtml { html: "<h1>Hello from Ferro Plugger</h1>" },
+        ShellCommand.NavigateHtml { html: html_doc },
     )
     let nav_ok: bool = match nav_res { .Ok(_) => true, .Err(_) => false }
     let pipe_ok: bool = open_ok && nav_ok

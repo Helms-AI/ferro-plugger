@@ -7,7 +7,7 @@
       "version": "1.0.0",
       "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_macos_wkwebview/provider.ferro"],
       "link_flags": ["-framework", "Cocoa", "-framework", "WebKit"],
-      "sha256": "8ae159de2b24a39917221d4373541df0b59552a8ad0b2a34f2faa36e79ea3f6e"
+      "sha256": "2a05447f205c579b2f338872f0d06603200889c82a196d9da314e2e35e3e7380"
     },
     "linux-x86_64": {
       "provider_id": "shell-linux-webkitgtk",

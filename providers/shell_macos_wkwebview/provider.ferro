@@ -89,6 +89,18 @@ impl ShellProvider for PlatformShell {
         if self.pool.is_null() {
             self.pool = objc_msg_0(objc_msg_0(pool_cls, s_alloc), s_init)
         }
+
+        // Boot NSApplication BEFORE creating WKWebView/NSWindow in interactive mode
+        let app: Ptr = Ptr.null()
+        if !spec.headless {
+            let app_cls: Ptr = objc_getClass("NSApplication".as_cstr())
+            if !app_cls.is_null() {
+                app = objc_msg_0(app_cls, sel_registerName("sharedApplication".as_cstr()))
+                let _ = objc_msg_i64(app, sel_registerName("setActivationPolicy:".as_cstr()), 0i64)
+                objc_msg_v0(app, sel_registerName("finishLaunching".as_cstr()))
+            }
+        }
+
         let cfg: Ptr = objc_msg_0(objc_msg_0(cfg_cls, s_alloc), s_init)
         if cfg.is_null() {
             return Result<ShellEvent, str>.Err("macos-wkwebview: WKWebViewConfiguration init failed")
@@ -132,17 +144,14 @@ impl ShellProvider for PlatformShell {
         self.user_agent = ua_str
         self.is_open = true
 
-        if !spec.headless {
-            let app_cls: Ptr = objc_getClass("NSApplication".as_cstr())
+        if !spec.headless && !app.is_null() {
             let win_cls: Ptr = objc_getClass("NSWindow".as_cstr())
-            if !app_cls.is_null() && !win_cls.is_null() {
-                let app: Ptr = objc_msg_0(app_cls, sel_registerName("sharedApplication".as_cstr()))
-                let _ = objc_msg_i64(app, sel_registerName("setActivationPolicy:".as_cstr()), 0i64)
+            if !win_cls.is_null() {
                 let win: Ptr = objc_msg_win_init(
                     objc_msg_0(win_cls, s_alloc),
                     sel_registerName("initWithContentRect:styleMask:backing:defer:".as_cstr()),
-                    100.0,
-                    100.0,
+                    120.0,
+                    120.0,
                     spec.width.to_f64(),
                     spec.height.to_f64(),
                     15u64,
@@ -152,8 +161,11 @@ impl ShellProvider for PlatformShell {
                 if !win.is_null() {
                     objc_msg_v1(win, sel_registerName("setTitle:".as_cstr()), ns_string_from(spec.title))
                     objc_msg_v1(win, sel_registerName("setContentView:".as_cstr()), wv)
+                    objc_msg_v0(win, sel_registerName("center".as_cstr()))
                     objc_msg_v1(win, sel_registerName("makeKeyAndOrderFront:".as_cstr()), Ptr.null())
+                    objc_msg_v0(win, sel_registerName("orderFrontRegardless".as_cstr()))
                     objc_msg_v_i8(app, sel_registerName("activateIgnoringOtherApps:".as_cstr()), 1i8)
+                    objc_msg_v0(app, sel_registerName("activate".as_cstr()))
                     self.app = app
                     self.window = win
                 }
