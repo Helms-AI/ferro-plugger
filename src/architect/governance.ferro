@@ -69,7 +69,7 @@ pub fn arch_list_repo_files(root: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     if !arch_is_safe_arg(root) { return out }
     let raw: str = std.sys.Process.capture_sh(
-        "find '${root}' -maxdepth 5 \\( -name .git -o -name target -o -name .build -o -name .ferro-plugger \\) -prune -o -type f -print 2>/dev/null"
+        "find '${root}' -maxdepth 8 \\( -name .git -o -name target -o -name .build -o -name .ferro-plugger -o -name node_modules -o -name .wrangler -o -name bin -o -name obj \\) -prune -o -type f -print 2>/dev/null"
     )
     let lines: Vec<str> = raw.split("\n")
     let i: u64 = 0u64
@@ -134,21 +134,35 @@ priv fn match_word_at(txt: str, pos: u64, word: str) -> bool {
 }
 
 priv fn is_forbidden_non_ferro(path: str) -> bool {
-    arch_ends_with(path, ".c") || arch_ends_with(path, ".h") || arch_ends_with(path, ".rs")
+    if arch_ends_with(path, ".c") || arch_ends_with(path, ".h") || arch_ends_with(path, ".rs")
         || arch_ends_with(path, ".py") || arch_ends_with(path, ".sh")
-        || arch_ends_with(path, ".js") || arch_ends_with(path, ".ts")
+        || arch_ends_with(path, ".js") || arch_ends_with(path, ".ts") {
+        return true
+    }
+    if arch_ends_with(path, ".mjs") {
+        return !path.contains("templates/cloudflare-worker/")
+    }
+    if arch_ends_with(path, ".swift") || arch_ends_with(path, ".cs")
+        || arch_ends_with(path, ".kt") || arch_ends_with(path, ".kts") {
+        return !path.contains("templates/")
+    }
+    false
 }
 
 priv fn check_bleed_token(path: str, txt: str, pos: u64) -> str {
     let is_mac: bool = path.contains("shell_macos_wkwebview/")
-    let is_lin: bool = path.contains("shell_linux_webkitgtk/")
+    let is_gtk3: bool = path.contains("shell_linux_webkitgtk/")
+    let is_gtk4: bool = path.contains("shell_linux_gtk4_wayland/")
     let is_win: bool = path.contains("shell_windows_webview2/")
     let is_wasm: bool = path.contains("shell_web_wasm32/")
     if !is_mac && (match_word_at(txt, pos, "objc_msgSend") || match_word_at(txt, pos, "objc_getClass")) {
         return "macOS ObjC symbol outside shell_macos_wkwebview"
     }
-    if !is_lin && (match_word_at(txt, pos, "webkit_web_view_new") || match_word_at(txt, pos, "gtk_window_new")) {
-        return "Linux WebKitGTK symbol outside shell_linux_webkitgtk"
+    if !(is_gtk3 || is_gtk4) && (match_word_at(txt, pos, "webkit_web_view_new") || match_word_at(txt, pos, "gtk_window_new")) {
+        return "Linux WebKitGTK symbol outside Linux GTK providers"
+    }
+    if !is_gtk4 && (match_word_at(txt, pos, "gtk_window_set_child") || match_word_at(txt, pos, "gtk_window_present")) {
+        return "GTK4 Wayland symbol outside shell_linux_gtk4_wayland"
     }
     if !is_win && (match_word_at(txt, pos, "CreateWindowExA") || match_word_at(txt, pos, "CreateCoreWebView2EnvironmentWithOptions")) {
         return "Windows WebView2 symbol outside shell_windows_webview2"

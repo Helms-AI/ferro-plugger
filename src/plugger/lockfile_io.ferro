@@ -1,0 +1,254 @@
+// Ferro Plugger — Deterministic Lockfile JSON Parser & Canonical Renderer (`schema_version: 1`).
+// Used by `ferro-architect` CLI/MCP and test suites; omitted from runtime app & WASM32 builds.
+namespace plugger;
+
+priv fn ljson_skip_ws(txt: str, p0: u64) -> u64 {
+    let p: u64 = p0
+    let n: u64 = txt.len()
+    while p < n {
+        let b: u8 = txt.byte(p)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { p = p + 1u64 } else { break }
+    }
+    p
+}
+
+priv fn ljson_read_str(txt: str, p0: u64, mut next_p: u64) -> str {
+    let n: u64 = txt.len()
+    let p: u64 = ljson_skip_ws(txt, p0)
+    if p >= n || txt.byte(p) != 34u8 {
+        next_p = p
+        return ""
+    }
+    p = p + 1u64
+    let out: str = ""
+    while p < n && txt.byte(p) != 34u8 {
+        let b: u8 = txt.byte(p)
+        if b == 92u8 && p + 1u64 < n {
+            let e: u8 = txt.byte(p + 1u64)
+            if e == 110u8 { out.push_byte(10u8) }
+            else if e == 114u8 { out.push_byte(13u8) }
+            else if e == 116u8 { out.push_byte(9u8) }
+            else { out.push_byte(e) }
+            p = p + 2u64
+        } else {
+            out.push_byte(b)
+            p = p + 1u64
+        }
+    }
+    if p < n && txt.byte(p) == 34u8 { p = p + 1u64 }
+    next_p = p
+    out
+}
+
+priv fn ljson_skip_val(txt: str, p0: u64) -> u64 {
+    let n: u64 = txt.len()
+    let p: u64 = ljson_skip_ws(txt, p0)
+    if p >= n { return n }
+    let b: u8 = txt.byte(p)
+    if b == 34u8 {
+        let np: u64 = p
+        let _ = ljson_read_str(txt, p, mut np)
+        return np
+    }
+    if b == 123u8 || b == 91u8 {
+        let depth: u64 = 1u64
+        p = p + 1u64
+        while p < n && depth > 0u64 {
+            let c: u8 = txt.byte(p)
+            if c == 34u8 {
+                let np: u64 = p
+                let _ = ljson_read_str(txt, p, mut np)
+                p = np
+            } else if c == 123u8 || c == 91u8 {
+                depth = depth + 1u64
+                p = p + 1u64
+            } else if c == 125u8 || c == 93u8 {
+                depth = depth - 1u64
+                p = p + 1u64
+            } else {
+                p = p + 1u64
+            }
+        }
+        return p
+    }
+    while p < n {
+        let c: u8 = txt.byte(p)
+        if c == 44u8 || c == 125u8 || c == 93u8 || c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 { break }
+        p = p + 1u64
+    }
+    p
+}
+
+pub fn parse_lockfile(json: str) -> Result<PluggerLock, str> {
+    let n: u64 = json.len()
+    let p: u64 = ljson_skip_ws(json, 0u64)
+    if p >= n || json.byte(p) != 123u8 {
+        return Result<PluggerLock, str>.Err("lockfile must be a JSON object")
+    }
+    p = p + 1u64
+    let sv_ok: bool = false
+    let targets_pos: u64 = 0u64
+    while p < n {
+        p = ljson_skip_ws(json, p)
+        if p >= n || json.byte(p) == 125u8 { break }
+        let np: u64 = p
+        let key: str = ljson_read_str(json, p, mut np)
+        p = ljson_skip_ws(json, np)
+        if p < n && json.byte(p) == 58u8 { p = p + 1u64 }
+        p = ljson_skip_ws(json, p)
+        if key == "schema_version" {
+            let ve: u64 = ljson_skip_val(json, p)
+            if plug_str_slice(json, p, ve) == "1" { sv_ok = true }
+            p = ve
+        } else if key == "targets" && p < n && json.byte(p) == 123u8 {
+            targets_pos = p
+            p = ljson_skip_val(json, p)
+        } else {
+            p = ljson_skip_val(json, p)
+        }
+        p = ljson_skip_ws(json, p)
+        if p < n && json.byte(p) == 44u8 { p = p + 1u64 }
+    }
+    if !sv_ok {
+        return Result<PluggerLock, str>.Err("invalid or missing schema_version (expected 1)")
+    }
+    if targets_pos == 0u64 {
+        return Result<PluggerLock, str>.Err("missing targets object in lockfile")
+    }
+
+    let bindings: Vec<ProviderBinding> = Vec.new()
+    let tp: u64 = targets_pos + 1u64
+    while tp < n {
+        tp = ljson_skip_ws(json, tp)
+        if tp >= n || json.byte(tp) == 125u8 { break }
+        let tnp: u64 = tp
+        let tkey: str = ljson_read_str(json, tp, mut tnp)
+        tp = ljson_skip_ws(json, tnp)
+        if tp < n && json.byte(tp) == 58u8 { tp = tp + 1u64 }
+        tp = ljson_skip_ws(json, tp)
+        if tp >= n || json.byte(tp) != 123u8 {
+            return Result<PluggerLock, str>.Err("target binding must be a JSON object")
+        }
+        let op: u64 = tp + 1u64
+        let pid: str = ""
+        let cid: str = ""
+        let ver: SemVer = SemVer { major: 1u32, minor: 0u32, patch: 0u32 }
+        let srcs: Vec<str> = Vec.new()
+        let flags: Vec<str> = Vec.new()
+        let sha: str = ""
+        while op < n {
+            op = ljson_skip_ws(json, op)
+            if op >= n || json.byte(op) == 125u8 {
+                if op < n { op = op + 1u64 }
+                break
+            }
+            let onp: u64 = op
+            let fkey: str = ljson_read_str(json, op, mut onp)
+            op = ljson_skip_ws(json, onp)
+            if op < n && json.byte(op) == 58u8 { op = op + 1u64 }
+            op = ljson_skip_ws(json, op)
+            if fkey == "provider_id" {
+                let vn: u64 = op
+                pid = ljson_read_str(json, op, mut vn)
+                op = vn
+            } else if fkey == "contract_id" {
+                let vn: u64 = op
+                cid = ljson_read_str(json, op, mut vn)
+                op = vn
+            } else if fkey == "version" {
+                let vn: u64 = op
+                let vs: str = ljson_read_str(json, op, mut vn)
+                op = vn
+                match parse_semver(vs) {
+                    .Ok(sv) => { ver = sv },
+                    .Err(e) => { return Result<PluggerLock, str>.Err(e) },
+                }
+            } else if fkey == "sha256" {
+                let vn: u64 = op
+                sha = ljson_read_str(json, op, mut vn)
+                op = vn
+            } else if (fkey == "sources" || fkey == "link_flags") && op < n && json.byte(op) == 91u8 {
+                let is_src: bool = fkey == "sources"
+                op = op + 1u64
+                while op < n {
+                    op = ljson_skip_ws(json, op)
+                    if op >= n || json.byte(op) == 93u8 {
+                        if op < n { op = op + 1u64 }
+                        break
+                    }
+                    let anp: u64 = op
+                    let item: str = ljson_read_str(json, op, mut anp)
+                    op = ljson_skip_ws(json, anp)
+                    if op < n && json.byte(op) == 44u8 { op = op + 1u64 }
+                    if is_src {
+                        srcs.push(item)
+                    } else {
+                        if !is_safe_lock_flag(item) {
+                            return Result<PluggerLock, str>.Err("unsafe link_flag rejected")
+                        }
+                        flags.push(item)
+                    }
+                }
+            } else {
+                op = ljson_skip_val(json, op)
+            }
+            op = ljson_skip_ws(json, op)
+            if op < n && json.byte(op) == 44u8 { op = op + 1u64 }
+        }
+        bindings.push(ProviderBinding {
+            target: tkey,
+            provider_id: pid,
+            contract_id: cid,
+            version: ver,
+            sources: srcs,
+            link_flags: flags,
+            sha256_hex: sha,
+        })
+        tp = ljson_skip_ws(json, op)
+        if tp < n && json.byte(tp) == 44u8 { tp = tp + 1u64 }
+    }
+    Result<PluggerLock, str>.Ok(PluggerLock { schema_version: 1u32, bindings: bindings })
+}
+
+pub fn render_lockfile_json(lock: PluggerLock) -> str {
+    let out: str = "{\n  \"schema_version\": "
+    out.push_u64(lock.schema_version.to_u64())
+    out.push(",\n  \"targets\": {\n")
+    let i: u64 = 0u64
+    while i < lock.bindings.len() {
+        let b: ProviderBinding = lock.bindings[i]
+        if i > 0u64 { out.push(",\n") }
+        out.push("    \"")
+        plug_push_json_esc(mut out, b.target)
+        out.push("\": {\n      \"provider_id\": \"")
+        plug_push_json_esc(mut out, b.provider_id)
+        out.push("\",\n      \"contract_id\": \"")
+        plug_push_json_esc(mut out, b.contract_id)
+        out.push("\",\n      \"version\": \"")
+        out.push(semver_to_str(b.version))
+        out.push("\",\n      \"sources\": [")
+        let si: u64 = 0u64
+        while si < b.sources.len() {
+            if si > 0u64 { out.push(", ") }
+            out.push("\"")
+            plug_push_json_esc(mut out, b.sources[si])
+            out.push("\"")
+            si = si + 1u64
+        }
+        out.push("],\n      \"link_flags\": [")
+        let fi: u64 = 0u64
+        while fi < b.link_flags.len() {
+            if fi > 0u64 { out.push(", ") }
+            out.push("\"")
+            plug_push_json_esc(mut out, b.link_flags[fi])
+            out.push("\"")
+            fi = fi + 1u64
+        }
+        out.push("],\n      \"sha256\": \"")
+        plug_push_json_esc(mut out, b.sha256_hex)
+        out.push("\"\n    }")
+        i = i + 1u64
+    }
+    out.push("\n  }\n}\n")
+    out
+}

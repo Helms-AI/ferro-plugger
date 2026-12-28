@@ -5,6 +5,7 @@
       "sources": [
         "../../src/plugger/model.ferro",
         "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/lockfile_io.ferro",
         "../../src/plugger/contracts/shell.ferro",
         "../../src/plugger/pipeline.ferro",
         "../../src/plugger/decorators.ferro",
@@ -20,6 +21,7 @@
       "sources": [
         "../../src/plugger/model.ferro",
         "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/lockfile_io.ferro",
         "../../src/plugger/contracts/shell.ferro",
         "../../src/plugger/pipeline.ferro",
         "../../src/plugger/decorators.ferro",
@@ -35,6 +37,7 @@
       "sources": [
         "../../src/plugger/model.ferro",
         "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/lockfile_io.ferro",
         "../../src/plugger/contracts/shell.ferro",
         "../../src/plugger/pipeline.ferro",
         "../../src/plugger/decorators.ferro",
@@ -50,6 +53,7 @@
       "sources": [
         "../../src/plugger/model.ferro",
         "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/lockfile_io.ferro",
         "../../src/plugger/contracts/shell.ferro",
         "../../src/plugger/pipeline.ferro",
         "../../src/plugger/decorators.ferro",

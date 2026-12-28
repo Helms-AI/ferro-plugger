@@ -1,0 +1,154 @@
+// Ferro Plugger — Shared Pluggable Layer: Canonical Stdio NDJSON Host Bridge Codec.
+// Shared wire protocol for macOS SwiftUI, Windows WinUI3, iOS SwiftUI, and Android Compose hosts.
+namespace plugger;
+
+pub enum NdjsonBridgeCmd {
+    Tck,
+    LoadHtml { html: str },
+    EvalJs { script: str },
+    Reload,
+    Close,
+    Unknown { op: str },
+}
+
+pub fn ndjson_extract_str_field(json: str, field: str) -> str {
+    let key: str = "\""
+    key.push(field)
+    key.push("\":")
+    let pos: u64 = json.find(key)
+    if pos >= json.len() { return "" }
+    let p: u64 = pos + key.len()
+    let n: u64 = json.len()
+    while p < n && (json.byte(p) == 32u8 || json.byte(p) == 9u8 || json.byte(p) == 10u8 || json.byte(p) == 13u8) {
+        p = p + 1u64
+    }
+    if p >= n || json.byte(p) != 34u8 { return "" }
+    p = p + 1u64
+    let out: str = ""
+    while p < n && json.byte(p) != 34u8 {
+        let b: u8 = json.byte(p)
+        if b == 92u8 && p + 1u64 < n {
+            let e: u8 = json.byte(p + 1u64)
+            if e == 110u8 { out.push_byte(10u8) }
+            else if e == 114u8 { out.push_byte(13u8) }
+            else if e == 116u8 { out.push_byte(9u8) }
+            else { out.push_byte(e) }
+            p = p + 2u64
+        } else {
+            out.push_byte(b)
+            p = p + 1u64
+        }
+    }
+    out
+}
+
+pub fn ndjson_parse_cmd(line: str) -> NdjsonBridgeCmd {
+    let trimmed: str = line.trim()
+    let op: str = ndjson_extract_str_field(trimmed, "op")
+    if op == "tck" { return NdjsonBridgeCmd.Tck }
+    if op == "html" { return NdjsonBridgeCmd.LoadHtml { html: ndjson_extract_str_field(trimmed, "html") } }
+    if op == "eval_js" { return NdjsonBridgeCmd.EvalJs { script: ndjson_extract_str_field(trimmed, "script") } }
+    if op == "reload" { return NdjsonBridgeCmd.Reload }
+    if op == "close" { return NdjsonBridgeCmd.Close }
+    NdjsonBridgeCmd.Unknown { op: op }
+}
+
+pub fn ndjson_encode_open(title: str, width: u32, height: u32, html: str) -> str {
+    let out: str = "{\"kind\":\"open\",\"title\":\""
+    plug_push_json_esc(mut out, title)
+    out.push("\",\"width\":")
+    out.push_u64(width.to_u64())
+    out.push(",\"height\":")
+    out.push_u64(height.to_u64())
+    out.push(",\"html\":\"")
+    plug_push_json_esc(mut out, html)
+    out.push("\"}\n")
+    out
+}
+
+pub fn ndjson_encode_nav(html: str) -> str {
+    let out: str = "{\"kind\":\"navigate\",\"html\":\""
+    plug_push_json_esc(mut out, html)
+    out.push("\"}\n")
+    out
+}
+
+pub fn ndjson_encode_eval(script: str) -> str {
+    let out: str = "{\"kind\":\"eval_js\",\"script\":\""
+    plug_push_json_esc(mut out, script)
+    out.push("\"}\n")
+    out
+}
+
+pub fn ndjson_encode_tck(passed: u64, failed: u64) -> str {
+    let out: str = "{\"kind\":\"tck\",\"ok\":"
+    if failed == 0u64 { out.push("true") } else { out.push("false") }
+    out.push(",\"tck_passed\":")
+    out.push_u64(passed)
+    out.push(",\"tck_failed\":")
+    out.push_u64(failed)
+    out.push("}\n")
+    out
+}
+
+pub fn ndjson_encode_closed() -> str {
+    "{\"kind\":\"closed\",\"ok\":true}\n"
+}
+
+pub fn ndjson_emit_open(title: str, width: u32, height: u32, html: str) {
+    platform_write_out(ndjson_encode_open(title, width, height, html))
+}
+
+pub fn ndjson_emit_nav(html: str) {
+    platform_write_out(ndjson_encode_nav(html))
+}
+
+pub fn ndjson_emit_eval(script: str) {
+    platform_write_out(ndjson_encode_eval(script))
+}
+
+pub fn ndjson_emit_tck(passed: u64, failed: u64) {
+    platform_write_out(ndjson_encode_tck(passed, failed))
+}
+
+pub fn ndjson_emit_closed() {
+    platform_write_out(ndjson_encode_closed())
+}
+
+pub fn ndjson_run_loop<S: ShellProvider>(mut sh: S, mut probe: S, initial_html: str) -> u8 {
+    let cur_html: str = initial_html
+    while true {
+        match std.sys.Stdio.read_line() {
+            .None => { break },
+            .Some(line) => {
+                if line.trim().len() == 0u64 { continue }
+                let stop: bool = match ndjson_parse_cmd(line) {
+                    .Close => true,
+                    .Tck => {
+                        let rep: TckReport = run_shell_tck(mut probe)
+                        ndjson_emit_tck(rep.passed, rep.failed)
+                        false
+                    },
+                    .LoadHtml { html } => {
+                        cur_html = html
+                        let _ = sh.load_html(cur_html)
+                        false
+                    },
+                    .EvalJs { script } => {
+                        let _ = sh.eval_js(script)
+                        false
+                    },
+                    .Reload => {
+                        let _ = sh.load_html(cur_html)
+                        false
+                    },
+                    .Unknown { .. } => false,
+                }
+                if stop { break }
+            },
+        }
+    }
+    ndjson_emit_closed()
+    sh.close()
+    0u8
+}

@@ -1,0 +1,85 @@
+// Ferro Plugger — Shared Pluggable Layer: Freestanding Service & Edge Route Dispatcher.
+// Reused by BOTH `shell_daemon_service` (native) and `shell_cloudflare_worker` (WASM32).
+namespace plugger;
+
+pub struct ServiceRequest {
+    pub method: str,
+    pub path: str,
+    pub body: str,
+}
+
+pub struct ServiceResponse {
+    pub status: u32,
+    pub content_type: str,
+    pub body: str,
+}
+
+pub fn service_handle_route<S: ShellProvider>(
+    mut sh: S,
+    mut probe: S,
+    method: str,
+    path: str,
+    backend: str,
+    target: str,
+    html: str,
+) -> ServiceResponse {
+    let _ = method
+    if path == "/health" {
+        let out: str = "{\"schema_version\":1,\"ok\":true,\"status\":\"healthy\",\"backend\":\""
+        plug_push_json_esc(mut out, backend)
+        out.push("\",\"target\":\"")
+        plug_push_json_esc(mut out, target)
+        out.push("\"}")
+        return ServiceResponse { status: 200u32, content_type: "application/json", body: out }
+    }
+    if path == "/capabilities" {
+        let caps: ShellCapabilities = sh.capabilities()
+        let out: str = "{\"schema_version\":1,\"contract_id\":\"@ferro/shell@1\",\"backend\":\""
+        plug_push_json_esc(mut out, caps.backend)
+        out.push("\",\"target\":\"")
+        plug_push_json_esc(mut out, caps.target)
+        out.push("\",\"has_webview\":")
+        if caps.has_webview { out.push("true") } else { out.push("false") }
+        out.push(",\"has_eval_js\":")
+        if caps.has_eval_js { out.push("true") } else { out.push("false") }
+        out.push("}")
+        return ServiceResponse { status: 200u32, content_type: "application/json", body: out }
+    }
+    if path == "/tck" {
+        let rep: TckReport = run_shell_tck(mut probe)
+        let ok: bool = rep.failed == 0u64
+        let out: str = "{\"schema_version\":1,\"ok\":"
+        if ok { out.push("true") } else { out.push("false") }
+        out.push(",\"backend\":\"")
+        plug_push_json_esc(mut out, backend)
+        out.push("\",\"tck_passed\":")
+        out.push_u64(rep.passed)
+        out.push(",\"tck_failed\":")
+        out.push_u64(rep.failed)
+        out.push("}")
+        return ServiceResponse { status: if ok { 200u32 } else { 500u32 }, content_type: "application/json", body: out }
+    }
+    if path == "/render" || path == "/" {
+        let b: PluggerKernelBuilder = PluggerKernelBuilder.new()
+        b.with_target(target)
+        b.with_max_payload(65536u64)
+        b.with_headless(true)
+        let k: PluggerContainer = match b.build() {
+            .Ok(c) => c,
+            .Err(_) => {
+                return ServiceResponse { status: 500u32, content_type: "application/json", body: "{\"ok\":false,\"error\":\"kernel\"}" }
+            },
+        }
+        let dr: Result<PluggerEnvelope, str> = kernel_dispatch(mut k, mut sh, ShellCommand.NavigateHtml { html: html })
+        return match dr {
+            .Ok(_) => ServiceResponse { status: 200u32, content_type: "text/html; charset=utf-8", body: html },
+            .Err(e) => {
+                let err_b: str = "{\"ok\":false,\"error\":\""
+                plug_push_json_esc(mut err_b, e)
+                err_b.push("\"}")
+                ServiceResponse { status: 400u32, content_type: "application/json", body: err_b }
+            },
+        }
+    }
+    ServiceResponse { status: 404u32, content_type: "application/json", body: "{\"schema_version\":1,\"ok\":false,\"error\":\"not found\"}" }
+}

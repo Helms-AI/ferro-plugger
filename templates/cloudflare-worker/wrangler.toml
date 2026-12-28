@@ -1,0 +1,12 @@
+name = "ferro-plugger-worker"
+main = "src/worker.mjs"
+compatibility_date = "2026-01-01"
+
+[vars]
+FERRO_CONTRACT = "@ferro/shell@1"
+FERRO_BACKEND = "cloudflare-worker"
+
+[[rules]]
+type = "Data"
+globs = ["**/*.wasm"]
+fallthrough = false

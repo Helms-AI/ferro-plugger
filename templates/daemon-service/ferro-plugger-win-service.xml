@@ -1,0 +1,13 @@
+<service>
+  <id>ferro-plugger-daemon</id>
+  <name>Ferro Plugger Service</name>
+  <description>Pure-Ferro compile-time DI microkernel service (@ferro/shell@1)</description>
+  <executable>%BASE%\hello_shell_daemon.exe</executable>
+  <arguments>--headless --tck --json</arguments>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="3 sec" />
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>4</keepFiles>
+  </log>
+</service>

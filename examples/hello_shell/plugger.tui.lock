@@ -5,33 +5,73 @@
       "provider_id": "shell-tui",
       "contract_id": "@ferro/shell@1",
       "version": "1.0.0",
-      "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_tui/provider.ferro"],
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../providers/shell_tui/provider.ferro"
+      ],
       "link_flags": [],
-      "sha256": "77d7b763ce36afa81e4007dc3b27b91b6496687790fc8b57134e04d090438015"
+      "sha256": "58eb4014c8d4c3b4e87bb9dcdb0b5998e6a7c0eaf4e1c05968701ea938b9bc19"
     },
     "linux-x86_64": {
       "provider_id": "shell-tui",
       "contract_id": "@ferro/shell@1",
       "version": "1.0.0",
-      "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_tui/provider.ferro"],
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../providers/shell_tui/provider.ferro"
+      ],
       "link_flags": [],
-      "sha256": "77d7b763ce36afa81e4007dc3b27b91b6496687790fc8b57134e04d090438015"
+      "sha256": "58eb4014c8d4c3b4e87bb9dcdb0b5998e6a7c0eaf4e1c05968701ea938b9bc19"
     },
     "linux-aarch64": {
       "provider_id": "shell-tui",
       "contract_id": "@ferro/shell@1",
       "version": "1.0.0",
-      "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_tui/provider.ferro"],
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../providers/shell_tui/provider.ferro"
+      ],
       "link_flags": [],
-      "sha256": "77d7b763ce36afa81e4007dc3b27b91b6496687790fc8b57134e04d090438015"
+      "sha256": "58eb4014c8d4c3b4e87bb9dcdb0b5998e6a7c0eaf4e1c05968701ea938b9bc19"
     },
     "windows-x86_64": {
       "provider_id": "shell-tui",
       "contract_id": "@ferro/shell@1",
       "version": "1.0.0",
-      "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_tui/provider.ferro"],
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../providers/shell_tui/provider.ferro"
+      ],
       "link_flags": [],
-      "sha256": "77d7b763ce36afa81e4007dc3b27b91b6496687790fc8b57134e04d090438015"
+      "sha256": "58eb4014c8d4c3b4e87bb9dcdb0b5998e6a7c0eaf4e1c05968701ea938b9bc19"
     }
   }
 }

@@ -5,41 +5,105 @@
       "provider_id": "shell-macos-wkwebview",
       "contract_id": "@ferro/shell@1",
       "version": "1.0.0",
-      "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_macos_wkwebview/provider.ferro"],
-      "link_flags": ["-framework", "Cocoa", "-framework", "WebKit"],
-      "sha256": "2a05447f205c579b2f338872f0d06603200889c82a196d9da314e2e35e3e7380"
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../providers/shell_macos_wkwebview/provider.ferro"
+      ],
+      "link_flags": [
+        "-framework",
+        "Cocoa",
+        "-framework",
+        "WebKit"
+      ],
+      "sha256": "7eb547c39c3464e384045d1060175484c48f52d64796f32a12e4521dbb7714e6"
     },
     "linux-x86_64": {
       "provider_id": "shell-linux-webkitgtk",
       "contract_id": "@ferro/shell@1",
       "version": "1.0.0",
-      "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_linux_webkitgtk/provider.ferro"],
-      "link_flags": ["-lgtk-3", "-lwebkit2gtk-4.1"],
-      "sha256": "4b7afb9b41e7d49daa961403dcd2f8f08b4820191e18a9bad6247208d6d7c44c"
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../providers/shell_linux_webkitgtk/provider.ferro"
+      ],
+      "link_flags": [
+        "-lgtk-3",
+        "-lwebkit2gtk-4.1"
+      ],
+      "sha256": "397b5be22c9f0605bc9cbd17017eedb972ac1b2f87a9c0f1c29c4d4a76749c5d"
     },
     "linux-aarch64": {
       "provider_id": "shell-linux-webkitgtk",
       "contract_id": "@ferro/shell@1",
       "version": "1.0.0",
-      "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_linux_webkitgtk/provider.ferro"],
-      "link_flags": ["-lgtk-3", "-lwebkit2gtk-4.1"],
-      "sha256": "4b7afb9b41e7d49daa961403dcd2f8f08b4820191e18a9bad6247208d6d7c44c"
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../providers/shell_linux_webkitgtk/provider.ferro"
+      ],
+      "link_flags": [
+        "-lgtk-3",
+        "-lwebkit2gtk-4.1"
+      ],
+      "sha256": "397b5be22c9f0605bc9cbd17017eedb972ac1b2f87a9c0f1c29c4d4a76749c5d"
     },
     "windows-x86_64": {
       "provider_id": "shell-windows-webview2",
       "contract_id": "@ferro/shell@1",
       "version": "1.0.0",
-      "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_windows_webview2/provider.ferro"],
-      "link_flags": ["-luser32", "-lole32", "-lWebView2Loader"],
-      "sha256": "f9ce62c2ac583a08735f0adf42efcb5e8d29814a34b79366da5cdd2ad56c7abd"
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../providers/shell_windows_webview2/provider.ferro"
+      ],
+      "link_flags": [
+        "-luser32",
+        "-lole32",
+        "-lWebView2Loader"
+      ],
+      "sha256": "0aa2894c478b0ad28a16a9eb78714de2ef3d4460f121a0c590d52d856d01559d"
     },
     "wasm32": {
       "provider_id": "shell-web-wasm32",
       "contract_id": "@ferro/shell@1",
       "version": "1.0.0",
-      "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_web_wasm32/provider.ferro"],
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../providers/shell_web_wasm32/provider.ferro"
+      ],
       "link_flags": [],
-      "sha256": "b97f5db4b0913ed76de95ef2312165b47d575ec0a325bcca9ff5bfe410b2c435"
+      "sha256": "6100d40c76f7af10589e70906bd41a9c02f03b95d6a4c5b722ab1390cc51e2ca"
     }
   }
 }

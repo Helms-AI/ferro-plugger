@@ -1,0 +1,242 @@
+// Ferro Plugger — Official OS Templates & Shared Pluggable Layers TDD Suite.
+namespace plugger.tests;
+
+priv fn pf_resolve_ferro_bin() -> str {
+    let b: str = std.sys.Env.var("FERRO_BIN")
+    if b.len() > 0u64 { return b }
+    if std.sys.Fs.exists("/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro") {
+        return "/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro"
+    }
+    "ferro"
+}
+
+priv fn pf_file_size(path: str) -> u64 {
+    let out: str = std.sys.Process.capture_sh("stat -f%z '${path}' 2>/dev/null || stat -c%s '${path}' 2>/dev/null").trim()
+    if out.len() == 0u64 { return 0u64 }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < out.len() {
+        let b: u8 = out.byte(i)
+        if b < 48u8 || b > 57u8 { break }
+        acc = acc * 10u64 + (b - 48u8).to_u64()
+        i = i + 1u64
+    }
+    acc
+}
+
+test "pf_01_shared_layers_posix_ndjson_service_host_and_zero_duplication" {
+    assert std.sys.Fs.exists("src/plugger/layers/posix_host.ferro")
+    assert std.sys.Fs.exists("src/plugger/layers/stdio_ndjson.ferro")
+    assert std.sys.Fs.exists("src/plugger/layers/service_host.ferro")
+
+    // 1. posix_host helpers
+    assert strip_html_tags("<h1>Hello <b>Ferro</b></h1>") == "Hello Ferro"
+    assert plug_json_esc("a\"b\\c\nd") == "a\\\"b\\\\c\\nd"
+
+    // 2. stdio_ndjson codec round-trip
+    assert match ndjson_parse_cmd("{\"op\":\"tck\"}") { .Tck => true, _ => false }
+    assert match ndjson_parse_cmd("{\"op\":\"html\",\"html\":\"<p>ok</p>\"}") { .LoadHtml { html } => html == "<p>ok</p>", _ => false }
+    assert match ndjson_parse_cmd("{\"op\":\"eval_js\",\"script\":\"1+1\"}") { .EvalJs { script } => script == "1+1", _ => false }
+    assert match ndjson_parse_cmd("{\"op\":\"reload\"}") { .Reload => true, _ => false }
+    assert match ndjson_parse_cmd("{\"op\":\"close\"}") { .Close => true, _ => false }
+    assert match ndjson_parse_cmd("{\"op\":\"unknown_x\"}") { .Unknown { op } => op == "unknown_x", _ => false }
+
+    let open_f: str = ndjson_encode_open("Ferro", 800u32, 600u32, "<p>hi</p>")
+    assert open_f.contains("\"kind\":\"open\"") && open_f.contains("\"width\":800")
+    assert ndjson_encode_nav("<p>nav</p>").contains("\"kind\":\"navigate\"")
+    assert ndjson_encode_eval("document.title").contains("\"kind\":\"eval_js\"")
+    assert ndjson_encode_tck(6u64, 0u64).contains("\"tck_passed\":6")
+    assert ndjson_encode_closed().contains("\"kind\":\"closed\"")
+
+    // 3. service_host route dispatch through 9-stage guarded pipeline
+    let sh: MockShell = MockShell.new("mock-svc")
+    let probe: MockShell = MockShell.new("mock-svc")
+    let r_health: ServiceResponse = service_handle_route(mut sh, mut probe, "GET", "/health", "mock-svc", "macos-arm64", "<h1>ok</h1>")
+    assert r_health.status == 200u32 && r_health.body.contains("\"status\":\"healthy\"")
+
+    let r_caps: ServiceResponse = service_handle_route(mut sh, mut probe, "GET", "/capabilities", "mock-svc", "macos-arm64", "<h1>ok</h1>")
+    assert r_caps.status == 200u32 && r_caps.body.contains("\"@ferro/shell@1\"")
+
+    let r_tck: ServiceResponse = service_handle_route(mut sh, mut probe, "GET", "/tck", "mock-svc", "macos-arm64", "<h1>ok</h1>")
+    assert r_tck.status == 200u32 && r_tck.body.contains("\"tck_passed\":6") && r_tck.body.contains("\"tck_failed\":0")
+
+    let r_render: ServiceResponse = service_handle_route(mut sh, mut probe, "GET", "/render", "mock-svc", "macos-arm64", "<h1>Ferro Service</h1>")
+    assert r_render.status == 200u32 && r_render.content_type.contains("text/html") && r_render.body.contains("<h1>Ferro Service</h1>")
+
+    // Adversarial XSS payload MUST be rejected by 9-stage guard inside service_handle_route
+    let r_xss: ServiceResponse = service_handle_route(mut sh, mut probe, "GET", "/render", "mock-svc", "macos-arm64", "<script>alert(1)</script>")
+    assert r_xss.status == 400u32
+
+    let r_404: ServiceResponse = service_handle_route(mut sh, mut probe, "GET", "/nope", "mock-svc", "macos-arm64", "<h1>ok</h1>")
+    assert r_404.status == 404u32
+
+    // 4. Zero duplication across refactored native providers
+    let provs: Vec<str> = Vec.new()
+    provs.push("providers/shell_macos_wkwebview/provider.ferro")
+    provs.push("providers/shell_macos_swiftui/provider.ferro")
+    provs.push("providers/shell_linux_webkitgtk/provider.ferro")
+    provs.push("providers/shell_windows_webview2/provider.ferro")
+    provs.push("providers/shell_tui/provider.ferro")
+    let pi: u64 = 0u64
+    while pi < provs.len() {
+        let src: str = std.sys.Fs.read_str(provs[pi])
+        assert !src.contains("pub fn platform_write_out")
+        assert !src.contains("pub fn platform_has_flag")
+        pi = pi + 1u64
+    }
+    assert !std.sys.Fs.read_str("providers/shell_macos_swiftui/provider.ferro").contains("sw_push_json_esc")
+    assert !std.sys.Fs.read_str("providers/shell_tui/provider.ferro").contains("tui_strip_html")
+}
+
+test "pf_02_gtk4_wayland_elf64_arches_and_zero_bleed" {
+    assert std.sys.Fs.exists("providers/shell_linux_gtk4_wayland/provider.ferro")
+    assert std.sys.Fs.exists("examples/hello_shell/plugger.gtk4.lock")
+
+    let ltxt: str = std.sys.Fs.read_str("examples/hello_shell/plugger.gtk4.lock")
+    let lock: PluggerLock = match parse_lockfile(ltxt) {
+        .Ok(l) => l,
+        .Err(_) => PluggerLock { schema_version: 0u32, bindings: Vec.new() },
+    }
+    assert lock.schema_version == 1u32
+    let b_arm: ProviderBinding = match resolve_binding(lock, "linux-aarch64") {
+        .Ok(b) => b,
+        .Err(_) => ProviderBinding { target: "", provider_id: "", contract_id: "", version: SemVer { major: 0u32, minor: 0u32, patch: 0u32 }, sources: Vec.new(), link_flags: Vec.new(), sha256_hex: "" },
+    }
+    let b_x64: ProviderBinding = match resolve_binding(lock, "linux-x86_64") {
+        .Ok(b) => b,
+        .Err(_) => b_arm,
+    }
+    assert b_arm.provider_id == "shell-linux-gtk4-wayland"
+    assert b_x64.provider_id == "shell-linux-gtk4-wayland"
+    assert verify_binding_sha256(b_arm, "examples/hello_shell")
+    assert verify_binding_sha256(b_x64, "examples/hello_shell")
+
+    let fbin: str = pf_resolve_ferro_bin()
+    let a_obj: str = "/tmp/fp_pf02_gtk4_arm64.o"
+    let a_ll: str = "/tmp/fp_pf02_gtk4_arm64.ll"
+    let x_obj: str = "/tmp/fp_pf02_gtk4_x64.o"
+    let x_ll: str = "/tmp/fp_pf02_gtk4_x64.ll"
+    let _ = std.sys.Process.exec_sh("rm -f '${a_obj}' '${a_ll}' '${x_obj}' '${x_ll}'")
+
+    let rc1: i32 = std.sys.Process.exec_sh("'${fbin}' build --target linux-aarch64 --plugger examples/hello_shell/plugger.gtk4.lock examples/hello_shell/main.ferro --emit-llvm '${a_ll}' -o '${a_obj}' >/dev/null 2>&1")
+    let rc2: i32 = std.sys.Process.exec_sh("'${fbin}' build --target linux-x86_64 --plugger examples/hello_shell/plugger.gtk4.lock examples/hello_shell/main.ferro --emit-llvm '${x_ll}' -o '${x_obj}' >/dev/null 2>&1")
+    let ft1: str = std.sys.Process.capture_sh("file '${a_obj}'")
+    let ft2: str = std.sys.Process.capture_sh("file '${x_obj}'")
+    let ir1: str = std.sys.Fs.read_str(a_ll)
+    let _ = std.sys.Process.exec_sh("rm -f '${a_obj}' '${a_ll}' '${x_obj}' '${x_ll}'")
+
+    assert rc1 == 0i32 && rc2 == 0i32
+    assert ft1.contains("ELF 64-bit LSB relocatable")
+    assert ft2.contains("ELF 64-bit LSB relocatable")
+    assert ir1.contains("webkit_web_view_new")
+    assert ir1.contains("gtk_window_set_child")
+    assert ir1.contains("gtk_window_present")
+    assert !ir1.contains("objc_msgSend")
+    assert !ir1.contains("CreateWindowExA")
+    assert !ir1.contains("dom_open")
+}
+
+test "pf_03_cloudflare_worker_wasm32_validate_size_and_live_v8_exec" {
+    assert std.sys.Fs.exists("providers/shell_cloudflare_worker/provider.ferro")
+    assert std.sys.Fs.exists("examples/hello_shell/plugger.worker.lock")
+    assert std.sys.Fs.exists("templates/cloudflare-worker/wrangler.toml")
+    assert std.sys.Fs.exists("templates/cloudflare-worker/src/worker.mjs")
+
+    let ltxt: str = std.sys.Fs.read_str("examples/hello_shell/plugger.worker.lock")
+    let lock: PluggerLock = match parse_lockfile(ltxt) {
+        .Ok(l) => l,
+        .Err(_) => PluggerLock { schema_version: 0u32, bindings: Vec.new() },
+    }
+    let bw: ProviderBinding = match resolve_binding(lock, "wasm32") {
+        .Ok(b) => b,
+        .Err(_) => ProviderBinding { target: "", provider_id: "", contract_id: "", version: SemVer { major: 0u32, minor: 0u32, patch: 0u32 }, sources: Vec.new(), link_flags: Vec.new(), sha256_hex: "" },
+    }
+    assert bw.provider_id == "shell-cloudflare-worker"
+    assert verify_binding_sha256(bw, "examples/hello_shell")
+
+    let fbin: str = pf_resolve_ferro_bin()
+    let w_obj: str = "/tmp/fp_pf03_worker.wasm"
+    let w_ll: str = "/tmp/fp_pf03_worker.ll"
+    let _ = std.sys.Process.exec_sh("rm -f '${w_obj}' '${w_ll}'")
+
+    let rc: i32 = std.sys.Process.exec_sh("'${fbin}' build --target wasm32 --plugger examples/hello_shell/plugger.worker.lock examples/hello_shell/main.ferro --emit-llvm '${w_ll}' -o '${w_obj}' >/dev/null 2>&1")
+    assert rc == 0i32
+    let ir: str = std.sys.Fs.read_str(w_ll)
+    assert ir.contains("define i64 @plugger_worker_boot(")
+    assert ir.contains("define i64 @plugger_worker_tck(")
+    assert !ir.contains("objc_msgSend")
+    assert !ir.contains("CreateWindowExA")
+    assert !ir.contains("webkit_web_view_new")
+
+    // Validate WASM32, enforce code+init_data <= 35 KB, AND execute live in Node V8 via worker.mjs!
+    let vout: str = std.sys.Process.capture_sh("node --input-type=module -e \"import fs from 'fs'; import worker, { instantiateFerroWorker } from './templates/cloudflare-worker/src/worker.mjs'; const b = fs.readFileSync('${w_obj}'); const valid = WebAssembly.validate(b); let p=8,code=0,init=0; const u=()=>{let v=0,s=0;while(true){const x=b[p++];v|=(x&127)<<s;if(!(x&128))return v;s+=7;}}; while(p<b.length){const id=b[p++],sz=u(),e=p+sz; if(id===10)code=sz; if(id===11){const c=u(); for(let i=0;i<c;i++){const m=u(); if(m===0){while(b[p++]!==11){}} const dl=u(); let az=true; for(let k=0;k<dl;k++){if(b[p+k]!==0){az=false;break;}} if(!az)init+=dl; p+=dl;}} p=e;} const rt = await instantiateFerroWorker(b); const boot = rt.boot(); const tck = rt.tck(); const html = rt.readHtml(); const rh = await worker.fetch(new Request('https://local/health'), { FERRO_WASM_BYTES: b }); const rtck = await worker.fetch(new Request('https://local/tck'), { FERRO_WASM_BYTES: b }); const rr = await worker.fetch(new Request('https://local/render'), { FERRO_WASM_BYTES: b }); const rht = await rh.text(); const rtt = await rtck.text(); const rrt = await rr.text(); if(!valid || boot!==200n || tck!==6n || !html.includes('Ferro Plugger') || rh.status!==200 || !rht.includes('healthy') || rtck.status!==200 || !rtt.includes('6') || rr.status!==200 || !rrt.includes('Ferro Plugger')) { console.error({valid,boot,tck,html,rht,rtt,rrt}); process.exit(1); } console.log('VALID='+valid+' CODE_DATA='+(code+init)+' BOOT='+boot+' TCK='+tck);\"")
+    let _ = std.sys.Process.exec_sh("rm -f '${w_obj}' '${w_ll}'")
+    std.sys.Stdio.write_out("pf_03 cloudflare_worker ${vout}")
+    assert vout.contains("VALID=true")
+    assert vout.contains("BOOT=200")
+    assert vout.contains("TCK=6")
+    let c0: u64 = vout.find("CODE_DATA=") + 10u64
+    let c1: u64 = vout.find(" BOOT=")
+    let cs: str = plug_str_slice(vout, c0, c1)
+    let cbytes: u64 = 0u64
+    let ci: u64 = 0u64
+    while ci < cs.len() {
+        cbytes = cbytes * 10u64 + (cs.byte(ci) - 48u8).to_u64()
+        ci = ci + 1u64
+    }
+    assert cbytes > 0u64 && cbytes <= 35840u64
+}
+
+test "pf_04_daemon_service_live_and_all_os_templates_and_governance" {
+    assert std.sys.Fs.exists("providers/shell_daemon_service/provider.ferro")
+    assert std.sys.Fs.exists("examples/hello_shell/plugger.daemon.lock")
+    assert std.sys.Fs.exists("templates/daemon-service/com.helmsai.ferro-plugger.plist")
+    assert std.sys.Fs.exists("templates/daemon-service/ferro-plugger.service")
+    assert std.sys.Fs.exists("templates/daemon-service/ferro-plugger-win-service.xml")
+    assert std.sys.Fs.exists("templates/windows-winui3/FerroPluggerWinUI.csproj")
+    assert std.sys.Fs.exists("templates/windows-winui3/MainWindow.xaml.cs")
+    assert std.sys.Fs.exists("templates/ios-swiftui/Package.swift")
+    assert std.sys.Fs.exists("templates/ios-swiftui/Sources/FerroPluggerIOS/FerroPluggerIOSApp.swift")
+    assert std.sys.Fs.exists("templates/android-compose/build.gradle.kts")
+    assert std.sys.Fs.exists("templates/android-compose/app/src/main/java/ai/helms/ferroplugger/MainActivity.kt")
+
+    let ltxt: str = std.sys.Fs.read_str("examples/hello_shell/plugger.daemon.lock")
+    let lock: PluggerLock = match parse_lockfile(ltxt) {
+        .Ok(l) => l,
+        .Err(_) => PluggerLock { schema_version: 0u32, bindings: Vec.new() },
+    }
+    let bd: ProviderBinding = match resolve_binding(lock, "macos-arm64") {
+        .Ok(b) => b,
+        .Err(_) => ProviderBinding { target: "", provider_id: "", contract_id: "", version: SemVer { major: 0u32, minor: 0u32, patch: 0u32 }, sources: Vec.new(), link_flags: Vec.new(), sha256_hex: "" },
+    }
+    assert bd.provider_id == "shell-daemon-service"
+    assert verify_binding_sha256(bd, "examples/hello_shell")
+
+    let fbin: str = pf_resolve_ferro_bin()
+    let dbin: str = "/tmp/fp_pf04_daemon"
+    let dll: str = "/tmp/fp_pf04_daemon.ll"
+    let _ = std.sys.Process.exec_sh("rm -f '${dbin}' '${dll}'")
+    let brc: i32 = std.sys.Process.exec_sh("'${fbin}' build --plugger examples/hello_shell/plugger.daemon.lock examples/hello_shell/main.ferro --emit-llvm '${dll}' -o '${dbin}' >/dev/null 2>&1")
+    assert brc == 0i32
+    let sz: u64 = pf_file_size(dbin)
+    let ir: str = std.sys.Fs.read_str(dll)
+    std.sys.Stdio.write_out("pf_04 daemon_service size_bytes=${sz} (gate <= 81920)\n")
+    assert sz > 0u64 && sz <= 81920u64
+    assert !ir.contains("objc_msgSend")
+    assert !ir.contains("webkit_web_view_new")
+    assert !ir.contains("CreateWindowExA")
+
+    // Live headless TCK 6/6 PASS
+    let tck_out: str = std.sys.Process.capture_sh("'${dbin}' --headless --tck --json")
+    assert tck_out.contains("\"backend\":\"ferro-daemon-service\"")
+    assert tck_out.contains("\"pipeline_ok\":true")
+    assert tck_out.contains("\"tck_passed\":6")
+    assert tck_out.contains("\"tck_failed\":0")
+
+    // Live interactive service route dispatch via shared service_host layer
+    let svc_out: str = std.sys.Process.capture_sh("printf 'GET /health\\nGET /tck\\nGET /render\\nQUIT\\n' | '${dbin}'")
+    let _ = std.sys.Process.exec_sh("rm -f '${dbin}' '${dll}'")
+    assert svc_out.contains("\"status\":\"healthy\"")
+    assert svc_out.contains("\"tck_passed\":6")
+    assert svc_out.contains("Ferro Plugger")
+}

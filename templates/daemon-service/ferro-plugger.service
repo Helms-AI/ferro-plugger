@@ -1,0 +1,18 @@
+[Unit]
+Description=Ferro Plugger Pure-Ferro Headless Service (@ferro/shell@1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/hello_shell_daemon
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=32M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,90 @@
+// Ferro Plugger — Pure-Ferro Headless Service / Daemon Shell Provider (Zero C / Zero FFI).
+// Reuses `src/plugger/layers/posix_host.ferro` and `src/plugger/layers/service_host.ferro`.
+// Link flags: []
+namespace plugger;
+
+pub struct PlatformShell {
+    pub title: str,
+    pub last_html: str,
+    pub headless: bool,
+    pub is_open: bool,
+}
+
+pub fn platform_create_shell() -> PlatformShell {
+    PlatformShell {
+        title: "Ferro Plugger Daemon",
+        last_html: "",
+        headless: true,
+        is_open: false,
+    }
+}
+
+impl ShellProvider for PlatformShell {
+    fn capabilities(self) -> ShellCapabilities {
+        ShellCapabilities {
+            target: "service-daemon",
+            backend: "ferro-daemon-service",
+            has_webview: false,
+            has_eval_js: false,
+        }
+    }
+
+    fn open(mut self, spec: ShellWindowSpec) -> Result<ShellEvent, str> {
+        self.title = spec.title
+        self.last_html = spec.initial_html
+        self.headless = spec.headless
+        self.is_open = true
+        Result<ShellEvent, str>.Ok(ShellEvent.Ready { backend: "ferro-daemon-service" })
+    }
+
+    fn load_html(mut self, html: str) -> Result<ShellEvent, str> {
+        self.last_html = html
+        Result<ShellEvent, str>.Ok(ShellEvent.Loaded { bytes: html.len() })
+    }
+
+    fn eval_js(mut self, script: str) -> Result<str, str> {
+        let _ = script
+        Result<str, str>.Err("ferro-daemon-service does not support JavaScript evaluation")
+    }
+
+    fn run_loop(mut self) -> u8 {
+        if self.headless { return 0u8 }
+        while true {
+            match std.sys.Stdio.read_line() {
+                .None => { break },
+                .Some(line) => {
+                    let cmd: str = line.trim()
+                    if cmd.len() == 0u64 { continue }
+                    if cmd == "QUIT" || cmd == ":q" { break }
+                    let sp: u64 = cmd.find(" ")
+                    let method: str = if sp < cmd.len() { plug_str_slice(cmd, 0u64, sp) } else { "GET" }
+                    let path: str = if sp < cmd.len() { plug_str_slice(cmd, sp + 1u64, cmd.len()).trim() } else { cmd }
+                    let probe: PlatformShell = platform_create_shell()
+                    let resp: ServiceResponse = service_handle_route(
+                        mut self,
+                        mut probe,
+                        method,
+                        path,
+                        "ferro-daemon-service",
+                        "service-daemon",
+                        self.last_html,
+                    )
+                    let out: str = "HTTP/1.0 "
+                    out.push_u64(resp.status.to_u64())
+                    out.push(" ")
+                    out.push(resp.content_type)
+                    out.push("\n")
+                    out.push(resp.body)
+                    out.push("\n")
+                    platform_write_out(out)
+                },
+            }
+        }
+        self.close()
+        0u8
+    }
+
+    fn close(mut self) {
+        self.is_open = false
+    }
+}

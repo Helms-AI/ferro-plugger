@@ -1,0 +1,41 @@
+// Ferro Plugger — Shared Pluggable Layer: POSIX / Native Host Helpers.
+// Reused by macOS WKWebView, macOS SwiftUI, Linux GTK3/GTK4, Windows WebView2, TUI, and Daemon providers.
+namespace plugger;
+
+pub fn platform_write_out(s: str) {
+    std.sys.Stdio.write_out(s)
+}
+
+pub fn platform_has_flag(flag: str) -> bool {
+    let n: u64 = std.sys.Env.raw_argc()
+    let i: u64 = 1u64
+    while i < n {
+        if std.sys.Env.raw_arg(i) == flag { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+pub fn strip_html_tags(html: str) -> str {
+    let out: str = ""
+    let in_tag: bool = false
+    let i: u64 = 0u64
+    while i < html.len() {
+        let b: u8 = html.byte(i)
+        if b == 60u8 {
+            in_tag = true
+        } else if b == 62u8 {
+            in_tag = false
+        } else if !in_tag {
+            out.push_byte(b)
+        }
+        i = i + 1u64
+    }
+    out.trim()
+}
+
+pub fn plug_json_esc(s: str) -> str {
+    let out: str = ""
+    plug_push_json_esc(mut out, s)
+    out
+}

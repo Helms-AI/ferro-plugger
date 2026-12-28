@@ -29,20 +29,6 @@ priv fn ns_string_from(s: str) -> Ptr {
     objc_msg_1(cls, sel, s.as_cstr())
 }
 
-pub fn platform_write_out(s: str) {
-    std.sys.Stdio.write_out(s)
-}
-
-pub fn platform_has_flag(flag: str) -> bool {
-    let n: u64 = std.sys.Env.raw_argc()
-    let i: u64 = 1u64
-    while i < n {
-        if std.sys.Env.raw_arg(i) == flag { return true }
-        i = i + 1u64
-    }
-    false
-}
-
 pub struct PlatformShell {
     pub pool: Ptr,
     pub app: Ptr,

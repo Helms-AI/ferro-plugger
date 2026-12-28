@@ -24,7 +24,7 @@ priv fn plug_path_join(dir: str, rel: str) -> str {
     out
 }
 
-priv fn plug_push_json_esc(mut out: str, s: str) {
+pub fn plug_push_json_esc(mut out: str, s: str) {
     let i: u64 = 0u64
     let n: u64 = s.len()
     while i < n {

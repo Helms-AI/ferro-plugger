@@ -15,20 +15,6 @@ extern fn gtk_widget_destroy(widget: Ptr)
 extern fn gtk_main()
 extern fn gtk_main_quit()
 
-pub fn platform_write_out(s: str) {
-    std.sys.Stdio.write_out(s)
-}
-
-pub fn platform_has_flag(flag: str) -> bool {
-    let n: u64 = std.sys.Env.raw_argc()
-    let i: u64 = 1u64
-    while i < n {
-        if std.sys.Env.raw_arg(i) == flag { return true }
-        i = i + 1u64
-    }
-    false
-}
-
 pub struct PlatformShell {
     pub window: Ptr,
     pub webview: Ptr,

@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "targets": {
+    "macos-arm64": {
+      "provider_id": "shell-daemon-service",
+      "contract_id": "@ferro/shell@1",
+      "version": "1.0.0",
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../src/plugger/layers/service_host.ferro",
+        "../../providers/shell_daemon_service/provider.ferro"
+      ],
+      "link_flags": [],
+      "sha256": "a00c3d09bf3afa6b9fb1b580348eeee7b3697d727c3b1f94b6978344cf1281d7"
+    },
+    "linux-x86_64": {
+      "provider_id": "shell-daemon-service",
+      "contract_id": "@ferro/shell@1",
+      "version": "1.0.0",
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../src/plugger/layers/service_host.ferro",
+        "../../providers/shell_daemon_service/provider.ferro"
+      ],
+      "link_flags": [],
+      "sha256": "a00c3d09bf3afa6b9fb1b580348eeee7b3697d727c3b1f94b6978344cf1281d7"
+    },
+    "linux-aarch64": {
+      "provider_id": "shell-daemon-service",
+      "contract_id": "@ferro/shell@1",
+      "version": "1.0.0",
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../src/plugger/layers/service_host.ferro",
+        "../../providers/shell_daemon_service/provider.ferro"
+      ],
+      "link_flags": [],
+      "sha256": "a00c3d09bf3afa6b9fb1b580348eeee7b3697d727c3b1f94b6978344cf1281d7"
+    },
+    "windows-x86_64": {
+      "provider_id": "shell-daemon-service",
+      "contract_id": "@ferro/shell@1",
+      "version": "1.0.0",
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/posix_host.ferro",
+        "../../src/plugger/layers/service_host.ferro",
+        "../../providers/shell_daemon_service/provider.ferro"
+      ],
+      "link_flags": [],
+      "sha256": "a00c3d09bf3afa6b9fb1b580348eeee7b3697d727c3b1f94b6978344cf1281d7"
+    }
+  }
+}

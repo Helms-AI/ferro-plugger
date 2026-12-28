@@ -1,0 +1,104 @@
+// Ferro Plugger — Linux ELF64 Native GTK4 + WebKitGTK 6.0 Wayland Provider (Zero-C FFI).
+// Reuses `src/plugger/layers/posix_host.ferro`. Link flags: -lgtk-4 -lwebkitgtk-6.0
+namespace plugger;
+
+extern fn gtk_init()
+extern fn gtk_window_new() -> Ptr
+extern fn gtk_window_set_title(win: Ptr, title: Ptr)
+extern fn gtk_window_set_default_size(win: Ptr, w: i32, h: i32)
+extern fn gtk_window_set_child(win: Ptr, child: Ptr)
+extern fn gtk_window_present(win: Ptr)
+extern fn gtk_window_destroy(win: Ptr)
+extern fn webkit_web_view_new() -> Ptr
+extern fn webkit_web_view_load_html(wv: Ptr, html: Ptr, base_uri: Ptr)
+extern fn webkit_web_view_evaluate_javascript(wv: Ptr, script: Ptr, len: i64, world: Ptr, uri: Ptr, canc: Ptr, cb: Ptr, ud: Ptr)
+extern fn g_main_context_iteration(ctx: Ptr, may_block: i32) -> i32
+
+pub struct PlatformShell {
+    pub window: Ptr,
+    pub webview: Ptr,
+    pub headless: bool,
+    pub is_open: bool,
+}
+
+pub fn platform_create_shell() -> PlatformShell {
+    PlatformShell {
+        window: Ptr.null(),
+        webview: Ptr.null(),
+        headless: true,
+        is_open: false,
+    }
+}
+
+impl ShellProvider for PlatformShell {
+    fn capabilities(self) -> ShellCapabilities {
+        ShellCapabilities {
+            target: "linux-wayland",
+            backend: "linux-gtk4-wayland",
+            has_webview: true,
+            has_eval_js: true,
+        }
+    }
+
+    fn open(mut self, spec: ShellWindowSpec) -> Result<ShellEvent, str> {
+        self.headless = spec.headless
+        self.is_open = true
+        if !spec.headless {
+            gtk_init()
+            let win: Ptr = gtk_window_new()
+            let wv: Ptr = webkit_web_view_new()
+            if win.is_null() || wv.is_null() {
+                return Result<ShellEvent, str>.Err("linux-gtk4-wayland: window or WebKitWebView init failed")
+            }
+            gtk_window_set_title(win, spec.title.as_cstr())
+            gtk_window_set_default_size(win, spec.width.to_i32(), spec.height.to_i32())
+            gtk_window_set_child(win, wv)
+            webkit_web_view_load_html(wv, spec.initial_html.as_cstr(), Ptr.null())
+            gtk_window_present(win)
+            self.window = win
+            self.webview = wv
+        }
+        Result<ShellEvent, str>.Ok(ShellEvent.Ready { backend: "linux-gtk4-wayland" })
+    }
+
+    fn load_html(mut self, html: str) -> Result<ShellEvent, str> {
+        if !self.webview.is_null() {
+            webkit_web_view_load_html(self.webview, html.as_cstr(), Ptr.null())
+        }
+        Result<ShellEvent, str>.Ok(ShellEvent.Loaded { bytes: html.len() })
+    }
+
+    fn eval_js(mut self, script: str) -> Result<str, str> {
+        if !self.webview.is_null() {
+            webkit_web_view_evaluate_javascript(
+                self.webview,
+                script.as_cstr(),
+                script.len().to_i64(),
+                Ptr.null(),
+                Ptr.null(),
+                Ptr.null(),
+                Ptr.null(),
+                Ptr.null(),
+            )
+        }
+        Result<str, str>.Ok("dispatched")
+    }
+
+    fn run_loop(mut self) -> u8 {
+        if !self.headless && !self.window.is_null() {
+            while self.is_open {
+                let _ = g_main_context_iteration(Ptr.null(), 1i32)
+            }
+        }
+        0u8
+    }
+
+    fn close(mut self) {
+        if !self.window.is_null() {
+            gtk_window_destroy(self.window)
+            self.window = Ptr.null()
+        }
+        self.webview = Ptr.null()
+        self.is_open = false
+    }
+}

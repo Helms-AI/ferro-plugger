@@ -8,7 +8,7 @@ description: Pure-Ferro compile-time DI microkernel, @ferro/shell@1 multi-OS pro
 `ferro-plugger` is a 100% pure-Ferro, zero-vtable, zero-C compile-time Dependency Injection microkernel and multi-OS WebView/TUI shell provider suite built with `Helms-AI/ferro`.
 
 ## Core Invariants
-1. **Pure Ferro only (`G001`):** Zero `.c`, `.h`, `.rs`, `.py`, `.sh`, `.js`, or `.ts` source files anywhere in the repository.
+1. **Pure Ferro core (`G001`):** Zero non-Ferro code files anywhere in `src/`, `providers/`, `examples/`, or `tests/`. Official OS host wrappers (`.swift`, `.mjs` in `templates/cloudflare-worker/`, `.cs`, `.kt`, service manifests) are confined strictly under `templates/`.
 2. **Strict FFI Boundary (`G002`):** `extern fn` and `@link_name(...)` declarations belong strictly inside `providers/shell_<os>/provider.ferro` — NEVER inside `examples/` or `src/plugger/`.
 3. **Zero Cross-OS Bleed (`G003`):** Each provider compiles only for its active target via `ferro build --plugger <lockfile>`. No macOS ObjC symbols in Linux/Windows/WASM32/TUI builds, and vice versa.
 4. **SHA-256 Lockfile Integrity (`G004`):** Every `examples/*/plugger*.lock` binding carries a FIPS 180-4 SHA-256 digest over its provider + kernel sources and a strict `[A-Za-z0-9_.,/+:-]+` `link_flags` allowlist.
@@ -41,6 +41,13 @@ ferro build --plugger examples/hello_shell/plugger.lock examples/hello_shell/mai
 
 ferro build --plugger examples/hello_shell/plugger.swiftui.lock examples/hello_shell/main.ferro -o target/release/hello_shell_swiftui
 swift run --package-path templates/macos-swiftui
+
+ferro build --plugger examples/hello_shell/plugger.daemon.lock examples/hello_shell/main.ferro -o target/release/hello_shell_daemon
+target/release/hello_shell_daemon --headless --tck --json
+
+ferro build --target wasm32 --plugger examples/hello_shell/plugger.worker.lock examples/hello_shell/main.ferro -o templates/cloudflare-worker/ferro_worker.wasm
+
+ferro build --target linux-aarch64 --plugger examples/hello_shell/plugger.gtk4.lock examples/hello_shell/main.ferro -o /tmp/hello_gtk4.o
 
 ferro build --plugger examples/hello_shell/plugger.tui.lock examples/hello_shell/main.ferro -o /tmp/hello_tui
 printf ':tck\n:html <h1>Hello</h1>\n:q\n' | /tmp/hello_tui

@@ -6,34 +6,56 @@ pub struct ProviderCatalogEntry {
     pub found: bool,
     pub provider_id: str,
     pub rel_source: str,
+    pub extra_layers: Vec<str>,
     pub link_flags: Vec<str>,
 }
 
 pub fn lookup_provider_catalog(name: str) -> ProviderCatalogEntry {
     let flags: Vec<str> = Vec.new()
+    let layers: Vec<str> = Vec.new()
     if name == "shell_macos_wkwebview" || name == "shell-macos-wkwebview" {
+        layers.push("../../src/plugger/layers/posix_host.ferro")
         flags.push("-framework"); flags.push("Cocoa")
         flags.push("-framework"); flags.push("WebKit")
-        return ProviderCatalogEntry { found: true, provider_id: "shell-macos-wkwebview", rel_source: "../../providers/shell_macos_wkwebview/provider.ferro", link_flags: flags }
-    }
-    if name == "shell_linux_webkitgtk" || name == "shell-linux-webkitgtk" {
-        flags.push("-lgtk-3"); flags.push("-lwebkit2gtk-4.1")
-        return ProviderCatalogEntry { found: true, provider_id: "shell-linux-webkitgtk", rel_source: "../../providers/shell_linux_webkitgtk/provider.ferro", link_flags: flags }
-    }
-    if name == "shell_windows_webview2" || name == "shell-windows-webview2" {
-        flags.push("-luser32"); flags.push("-lole32"); flags.push("-lWebView2Loader")
-        return ProviderCatalogEntry { found: true, provider_id: "shell-windows-webview2", rel_source: "../../providers/shell_windows_webview2/provider.ferro", link_flags: flags }
-    }
-    if name == "shell_web_wasm32" || name == "shell-web-wasm32" {
-        return ProviderCatalogEntry { found: true, provider_id: "shell-web-wasm32", rel_source: "../../providers/shell_web_wasm32/provider.ferro", link_flags: flags }
+        return ProviderCatalogEntry { found: true, provider_id: "shell-macos-wkwebview", rel_source: "../../providers/shell_macos_wkwebview/provider.ferro", extra_layers: layers, link_flags: flags }
     }
     if name == "shell_macos_swiftui" || name == "shell-macos-swiftui" {
-        return ProviderCatalogEntry { found: true, provider_id: "shell-macos-swiftui", rel_source: "../../providers/shell_macos_swiftui/provider.ferro", link_flags: flags }
+        layers.push("../../src/plugger/layers/posix_host.ferro")
+        layers.push("../../src/plugger/layers/stdio_ndjson.ferro")
+        return ProviderCatalogEntry { found: true, provider_id: "shell-macos-swiftui", rel_source: "../../providers/shell_macos_swiftui/provider.ferro", extra_layers: layers, link_flags: flags }
+    }
+    if name == "shell_linux_webkitgtk" || name == "shell-linux-webkitgtk" {
+        layers.push("../../src/plugger/layers/posix_host.ferro")
+        flags.push("-lgtk-3"); flags.push("-lwebkit2gtk-4.1")
+        return ProviderCatalogEntry { found: true, provider_id: "shell-linux-webkitgtk", rel_source: "../../providers/shell_linux_webkitgtk/provider.ferro", extra_layers: layers, link_flags: flags }
+    }
+    if name == "shell_linux_gtk4_wayland" || name == "shell-linux-gtk4-wayland" {
+        layers.push("../../src/plugger/layers/posix_host.ferro")
+        flags.push("-lgtk-4"); flags.push("-lwebkitgtk-6.0")
+        return ProviderCatalogEntry { found: true, provider_id: "shell-linux-gtk4-wayland", rel_source: "../../providers/shell_linux_gtk4_wayland/provider.ferro", extra_layers: layers, link_flags: flags }
+    }
+    if name == "shell_windows_webview2" || name == "shell-windows-webview2" {
+        layers.push("../../src/plugger/layers/posix_host.ferro")
+        flags.push("-luser32"); flags.push("-lole32"); flags.push("-lWebView2Loader")
+        return ProviderCatalogEntry { found: true, provider_id: "shell-windows-webview2", rel_source: "../../providers/shell_windows_webview2/provider.ferro", extra_layers: layers, link_flags: flags }
+    }
+    if name == "shell_web_wasm32" || name == "shell-web-wasm32" {
+        return ProviderCatalogEntry { found: true, provider_id: "shell-web-wasm32", rel_source: "../../providers/shell_web_wasm32/provider.ferro", extra_layers: layers, link_flags: flags }
+    }
+    if name == "shell_cloudflare_worker" || name == "shell-cloudflare-worker" {
+        layers.push("../../src/plugger/layers/service_host.ferro")
+        return ProviderCatalogEntry { found: true, provider_id: "shell-cloudflare-worker", rel_source: "../../providers/shell_cloudflare_worker/provider.ferro", extra_layers: layers, link_flags: flags }
+    }
+    if name == "shell_daemon_service" || name == "shell-daemon-service" {
+        layers.push("../../src/plugger/layers/posix_host.ferro")
+        layers.push("../../src/plugger/layers/service_host.ferro")
+        return ProviderCatalogEntry { found: true, provider_id: "shell-daemon-service", rel_source: "../../providers/shell_daemon_service/provider.ferro", extra_layers: layers, link_flags: flags }
     }
     if name == "shell_tui" || name == "shell-tui" {
-        return ProviderCatalogEntry { found: true, provider_id: "shell-tui", rel_source: "../../providers/shell_tui/provider.ferro", link_flags: flags }
+        layers.push("../../src/plugger/layers/posix_host.ferro")
+        return ProviderCatalogEntry { found: true, provider_id: "shell-tui", rel_source: "../../providers/shell_tui/provider.ferro", extra_layers: layers, link_flags: flags }
     }
-    ProviderCatalogEntry { found: false, provider_id: "", rel_source: "", link_flags: flags }
+    ProviderCatalogEntry { found: false, provider_id: "", rel_source: "", extra_layers: layers, link_flags: flags }
 }
 
 pub fn resolve_ferro_compiler() -> str {
@@ -132,9 +154,9 @@ priv fn read_receipt_memento(root: str, receipt_id: str) -> Result<ReceiptMement
 
 pub fn cmd_design(json_mode: bool) -> u8 {
     if json_mode {
-        std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":true,\"architecture\":\"compile-time-di-microkernel\",\"contract_id\":\"@ferro/shell@1\",\"tiers\":[\"T0:Config\",\"T1:Clock+Crypto\",\"T2:Lockfile+SHA256\",\"T3:Guards+Redactors+Router\",\"T4:EventBus+DLQ+Audit+Idempotency\",\"T5:MonomorphizedProvider\"],\"providers\":[\"shell_macos_wkwebview\",\"shell_macos_swiftui\",\"shell_linux_webkitgtk\",\"shell_windows_webview2\",\"shell_web_wasm32\",\"shell_tui\"]}\n")
+        std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":true,\"architecture\":\"compile-time-di-microkernel\",\"contract_id\":\"@ferro/shell@1\",\"tiers\":[\"T0:Config\",\"T1:Clock+Crypto\",\"T2:Lockfile+SHA256\",\"T3:Guards+Redactors+Router\",\"T4:EventBus+DLQ+Audit+Idempotency\",\"T5:MonomorphizedProvider\"],\"layers\":[\"posix_host\",\"stdio_ndjson\",\"service_host\"],\"providers\":[\"shell_macos_wkwebview\",\"shell_macos_swiftui\",\"shell_linux_webkitgtk\",\"shell_linux_gtk4_wayland\",\"shell_windows_webview2\",\"shell_web_wasm32\",\"shell_cloudflare_worker\",\"shell_daemon_service\",\"shell_tui\"]}\n")
     } else {
-        std.sys.Stdio.write_out("ferro-plugger design: 6-tier zero-vtable DI microkernel (@ferro/shell@1) with 6 compile-time providers\n")
+        std.sys.Stdio.write_out("ferro-plugger design: 6-tier zero-vtable DI microkernel (@ferro/shell@1), 3 shared layers, 9 compile-time providers\n")
     }
     0u8
 }
@@ -222,10 +244,15 @@ pub fn cmd_switch(root: str, lock_path_in: str, target: str, provider: str, json
             let si: u64 = 0u64
             while si < b.sources.len() {
                 let s: str = b.sources[si]
-                if !s.contains("providers/") {
+                if !s.contains("providers/") && !s.contains("src/plugger/layers/") {
                     new_srcs.push(s)
                 }
                 si = si + 1u64
+            }
+            let li: u64 = 0u64
+            while li < cat.extra_layers.len() {
+                new_srcs.push(cat.extra_layers[li])
+                li = li + 1u64
             }
             new_srcs.push(cat.rel_source)
             let new_sha: str = match compute_sources_sha256(new_srcs, ldir) {

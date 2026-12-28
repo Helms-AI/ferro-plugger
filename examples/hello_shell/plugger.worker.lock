@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "targets": {
+    "wasm32": {
+      "provider_id": "shell-cloudflare-worker",
+      "contract_id": "@ferro/shell@1",
+      "version": "1.0.0",
+      "sources": [
+        "../../src/plugger/model.ferro",
+        "../../src/plugger/lockfile.ferro",
+        "../../src/plugger/contracts/shell.ferro",
+        "../../src/plugger/pipeline.ferro",
+        "../../src/plugger/decorators.ferro",
+        "../../src/plugger/container.ferro",
+        "../../src/plugger/tck.ferro",
+        "../../src/plugger/layers/service_host.ferro",
+        "../../providers/shell_cloudflare_worker/provider.ferro"
+      ],
+      "link_flags": [],
+      "sha256": "37e982abc21ac4d42255aadf89bac5b7ff0d4860fb764e4943b462e6b3d1a819"
+    }
+  }
+}
