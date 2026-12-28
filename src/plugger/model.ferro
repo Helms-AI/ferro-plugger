@@ -15,7 +15,7 @@ pub fn plug_str_slice(s: str, lo: u64, hi: u64) -> str {
     out
 }
 
-pub fn plug_path_join(dir: str, rel: str) -> str {
+priv fn plug_path_join(dir: str, rel: str) -> str {
     if rel.len() > 0u64 && rel.byte(0u64) == 47u8 { return rel }
     if dir.len() == 0u64 || dir == "." { return rel }
     let out: str = dir.clone()
@@ -24,7 +24,7 @@ pub fn plug_path_join(dir: str, rel: str) -> str {
     out
 }
 
-pub fn plug_push_json_esc(mut out: str, s: str) {
+priv fn plug_push_json_esc(mut out: str, s: str) {
     let i: u64 = 0u64
     let n: u64 = s.len()
     while i < n {
@@ -40,7 +40,7 @@ pub fn plug_push_json_esc(mut out: str, s: str) {
     }
 }
 
-pub fn digest32_to_hex(d: [u8; 32]) -> str {
+priv fn digest32_to_hex(d: [u8; 32]) -> str {
     let lut: str = "0123456789abcdef"
     let out: str = ""
     let i: u64 = 0u64
@@ -94,15 +94,15 @@ pub fn CorrelationId.zero() -> CorrelationId {
 }
 
 impl CorrelationId {
-    pub fn is_zero(self) -> bool {
+    fn is_zero(self) -> bool {
         self.hi == 0u64 && self.lo == 0u64
     }
 
-    pub fn eq(self, other: CorrelationId) -> bool {
+    fn eq(self, other: CorrelationId) -> bool {
         self.hi == other.hi && self.lo == other.lo
     }
 
-    pub fn to_hex(self) -> str {
+    fn to_hex(self) -> str {
         let out: str = std.text.fmt_hex_u64(self.hi, 16u64)
         out.push_byte(45u8)
         out.push(std.text.fmt_hex_u64(self.lo, 16u64))
@@ -213,7 +213,7 @@ pub trait CanonicalPayload {
     fn encode_canonical(self) -> str
 }
 
-pub fn envelope_kind_name(k: EnvelopeKind) -> str {
+priv fn envelope_kind_name(k: EnvelopeKind) -> str {
     match k {
         .Command => "command",
         .Event => "event",
@@ -222,7 +222,7 @@ pub fn envelope_kind_name(k: EnvelopeKind) -> str {
     }
 }
 
-pub fn envelope_canonical_input(schema_version: u32, corr_hex: str, kind_tag: str, contract_id: str, op: str, payload: str) -> str {
+priv fn envelope_canonical_input(schema_version: u32, corr_hex: str, kind_tag: str, contract_id: str, op: str, payload: str) -> str {
     let s: str = ""
     s.push_u64(schema_version.to_u64())
     s.push_byte(124u8)
@@ -256,7 +256,7 @@ pub fn wrap_envelope<P: CanonicalPayload>(corr: CorrelationId, p: P, ts_ns: u64)
     }
 }
 
-pub fn seal_reply_envelope_with(corr: CorrelationId, corr_hex: str, contract_id: str, op: str, payload: str, ts_ns: u64) -> PluggerEnvelope {
+priv fn seal_reply_envelope_with(corr: CorrelationId, corr_hex: str, contract_id: str, op: str, payload: str, ts_ns: u64) -> PluggerEnvelope {
     let canon: str = envelope_canonical_input(1u32, corr_hex, "reply", contract_id, op, payload)
     let dig: str = sha256_hex(canon)
     PluggerEnvelope {

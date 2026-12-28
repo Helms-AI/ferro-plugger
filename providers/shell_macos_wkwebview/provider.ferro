@@ -1,0 +1,197 @@
+// Ferro Plugger — macOS ARM64 Native AppKit + WKWebView Provider (Zero-C Objective-C FFI).
+// Link flags: -framework Cocoa -framework WebKit
+namespace plugger;
+
+extern fn objc_getClass(name: Ptr) -> Ptr
+extern fn sel_registerName(name: Ptr) -> Ptr
+@link_name("objc_msgSend")
+extern fn objc_msg_0(obj: Ptr, sel: Ptr) -> Ptr
+@link_name("objc_msgSend")
+extern fn objc_msg_1(obj: Ptr, sel: Ptr, a0: Ptr) -> Ptr
+@link_name("objc_msgSend")
+extern fn objc_msg_2(obj: Ptr, sel: Ptr, a0: Ptr, a1: Ptr) -> Ptr
+@link_name("objc_msgSend")
+extern fn objc_msg_v0(obj: Ptr, sel: Ptr)
+@link_name("objc_msgSend")
+extern fn objc_msg_v1(obj: Ptr, sel: Ptr, a0: Ptr)
+@link_name("objc_msgSend")
+extern fn objc_msg_i64(obj: Ptr, sel: Ptr, a0: i64) -> i8
+@link_name("objc_msgSend")
+extern fn objc_msg_v_i8(obj: Ptr, sel: Ptr, a0: i8)
+@link_name("objc_msgSend")
+extern fn objc_msg_wk_init(obj: Ptr, sel: Ptr, x: f64, y: f64, w: f64, h: f64, cfg: Ptr) -> Ptr
+@link_name("objc_msgSend")
+extern fn objc_msg_win_init(obj: Ptr, sel: Ptr, x: f64, y: f64, w: f64, h: f64, style: u64, backing: u64, defer_f: i8) -> Ptr
+
+priv fn ns_string_from(s: str) -> Ptr {
+    let cls: Ptr = objc_getClass("NSString".as_cstr())
+    let sel: Ptr = sel_registerName("stringWithUTF8String:".as_cstr())
+    objc_msg_1(cls, sel, s.as_cstr())
+}
+
+pub fn platform_write_out(s: str) {
+    std.sys.Stdio.write_out(s)
+}
+
+pub fn platform_has_flag(flag: str) -> bool {
+    let n: u64 = std.sys.Env.raw_argc()
+    let i: u64 = 1u64
+    while i < n {
+        if std.sys.Env.raw_arg(i) == flag { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+pub struct PlatformShell {
+    pub pool: Ptr,
+    pub app: Ptr,
+    pub window: Ptr,
+    pub webview: Ptr,
+    pub headless: bool,
+    pub is_open: bool,
+    pub user_agent: str,
+}
+
+pub fn platform_create_shell() -> PlatformShell {
+    PlatformShell {
+        pool: Ptr.null(),
+        app: Ptr.null(),
+        window: Ptr.null(),
+        webview: Ptr.null(),
+        headless: true,
+        is_open: false,
+        user_agent: "",
+    }
+}
+
+impl ShellProvider for PlatformShell {
+    pub fn capabilities(self) -> ShellCapabilities {
+        ShellCapabilities {
+            target: "macos-arm64",
+            backend: "macos-wkwebview",
+            has_webview: true,
+            has_eval_js: true,
+        }
+    }
+
+    pub fn open(mut self, spec: ShellWindowSpec) -> Result<ShellEvent, str> {
+        let s_alloc: Ptr = sel_registerName("alloc".as_cstr())
+        let s_init: Ptr = sel_registerName("init".as_cstr())
+
+        let pool_cls: Ptr = objc_getClass("NSAutoreleasePool".as_cstr())
+        let cfg_cls: Ptr = objc_getClass("WKWebViewConfiguration".as_cstr())
+        let wk_cls: Ptr = objc_getClass("WKWebView".as_cstr())
+        if pool_cls.is_null() || cfg_cls.is_null() || wk_cls.is_null() {
+            return Result<ShellEvent, str>.Err("macos-wkwebview: Cocoa/WebKit classes unavailable")
+        }
+
+        if self.pool.is_null() {
+            self.pool = objc_msg_0(objc_msg_0(pool_cls, s_alloc), s_init)
+        }
+        let cfg: Ptr = objc_msg_0(objc_msg_0(cfg_cls, s_alloc), s_init)
+        if cfg.is_null() {
+            return Result<ShellEvent, str>.Err("macos-wkwebview: WKWebViewConfiguration init failed")
+        }
+
+        let s_wk_init: Ptr = sel_registerName("initWithFrame:configuration:".as_cstr())
+        let wv: Ptr = objc_msg_wk_init(
+            objc_msg_0(wk_cls, s_alloc),
+            s_wk_init,
+            0.0,
+            0.0,
+            spec.width.to_f64(),
+            spec.height.to_f64(),
+            cfg,
+        )
+        if wv.is_null() {
+            return Result<ShellEvent, str>.Err("macos-wkwebview: WKWebView init failed")
+        }
+
+        // Verify live Objective-C property round-trip on the real WKWebView instance
+        let s_set_ua: Ptr = sel_registerName("setCustomUserAgent:".as_cstr())
+        let s_get_ua: Ptr = sel_registerName("customUserAgent".as_cstr())
+        let s_utf8: Ptr = sel_registerName("UTF8String".as_cstr())
+        let ua_ns: Ptr = ns_string_from("FerroPlugger/0.1")
+        objc_msg_v1(wv, s_set_ua, ua_ns)
+        let ua_back: Ptr = objc_msg_0(wv, s_get_ua)
+        if ua_back.is_null() {
+            return Result<ShellEvent, str>.Err("macos-wkwebview: customUserAgent readback null")
+        }
+        let ua_str: str = Ptr.to_str(objc_msg_0(ua_back, s_utf8))
+        if !(ua_str == "FerroPlugger/0.1") {
+            return Result<ShellEvent, str>.Err("macos-wkwebview: customUserAgent mismatch")
+        }
+
+        let s_load: Ptr = sel_registerName("loadHTMLString:baseURL:".as_cstr())
+        let html_ns: Ptr = ns_string_from(spec.initial_html)
+        let _ = objc_msg_2(wv, s_load, html_ns, Ptr.null())
+
+        self.webview = wv
+        self.headless = spec.headless
+        self.user_agent = ua_str
+        self.is_open = true
+
+        if !spec.headless {
+            let app_cls: Ptr = objc_getClass("NSApplication".as_cstr())
+            let win_cls: Ptr = objc_getClass("NSWindow".as_cstr())
+            if !app_cls.is_null() && !win_cls.is_null() {
+                let app: Ptr = objc_msg_0(app_cls, sel_registerName("sharedApplication".as_cstr()))
+                let _ = objc_msg_i64(app, sel_registerName("setActivationPolicy:".as_cstr()), 0i64)
+                let win: Ptr = objc_msg_win_init(
+                    objc_msg_0(win_cls, s_alloc),
+                    sel_registerName("initWithContentRect:styleMask:backing:defer:".as_cstr()),
+                    100.0,
+                    100.0,
+                    spec.width.to_f64(),
+                    spec.height.to_f64(),
+                    15u64,
+                    2u64,
+                    0i8,
+                )
+                if !win.is_null() {
+                    objc_msg_v1(win, sel_registerName("setTitle:".as_cstr()), ns_string_from(spec.title))
+                    objc_msg_v1(win, sel_registerName("setContentView:".as_cstr()), wv)
+                    objc_msg_v1(win, sel_registerName("makeKeyAndOrderFront:".as_cstr()), Ptr.null())
+                    objc_msg_v_i8(app, sel_registerName("activateIgnoringOtherApps:".as_cstr()), 1i8)
+                    self.app = app
+                    self.window = win
+                }
+            }
+        }
+        Result<ShellEvent, str>.Ok(ShellEvent.Ready { backend: "macos-wkwebview" })
+    }
+
+    pub fn load_html(mut self, html: str) -> Result<ShellEvent, str> {
+        if !self.webview.is_null() {
+            let s_load: Ptr = sel_registerName("loadHTMLString:baseURL:".as_cstr())
+            let _ = objc_msg_2(self.webview, s_load, ns_string_from(html), Ptr.null())
+        }
+        Result<ShellEvent, str>.Ok(ShellEvent.Loaded { bytes: html.len() })
+    }
+
+    pub fn eval_js(mut self, script: str) -> Result<str, str> {
+        if !self.webview.is_null() {
+            let s_eval: Ptr = sel_registerName("evaluateJavaScript:completionHandler:".as_cstr())
+            let _ = objc_msg_2(self.webview, s_eval, ns_string_from(script), Ptr.null())
+        }
+        Result<str, str>.Ok("dispatched")
+    }
+
+    pub fn run_loop(mut self) -> u8 {
+        if !self.headless && !self.app.is_null() {
+            objc_msg_v0(self.app, sel_registerName("run".as_cstr()))
+        }
+        0u8
+    }
+
+    pub fn close(mut self) {
+        if !self.window.is_null() {
+            objc_msg_v0(self.window, sel_registerName("close".as_cstr()))
+            self.window = Ptr.null()
+        }
+        self.webview = Ptr.null()
+        self.app = Ptr.null()
+        self.is_open = false
+    }
+}

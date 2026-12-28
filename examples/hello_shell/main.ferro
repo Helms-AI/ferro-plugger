@@ -1,0 +1,94 @@
+// Ferro Plugger — OS-Agnostic Starter Application (zero FFI declarations, zero OS conditionals).
+// Swaps native WebView / WebKitGTK / WebView2 / WASM32 / TUI solely via `--plugger <lock>`.
+namespace plugger.app;
+
+pub fn main() -> u8 {
+    let headless: bool = platform_has_flag("--headless")
+    let run_tck: bool = platform_has_flag("--tck")
+    let json_mode: bool = platform_has_flag("--json")
+
+    let sh: PlatformShell = platform_create_shell()
+    let caps: ShellCapabilities = sh.capabilities()
+
+    let b: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    b.with_target(caps.target)
+    b.with_max_payload(65536u64)
+    b.with_headless(headless)
+
+    let k: PluggerContainer = match b.build() {
+        .Ok(c) => c,
+        .Err(e) => {
+            platform_write_out("kernel boot error: ")
+            platform_write_out(e)
+            platform_write_out("\n")
+            return 1u8
+        },
+    }
+
+    let spec: ShellWindowSpec = ShellWindowSpec {
+        title: "Ferro Plugger Shell",
+        width: 960u32,
+        height: 640u32,
+        initial_html: "<html><body><h1>Ferro Plugger</h1><p>Zero-C compile-time DI shell.</p></body></html>",
+        headless: headless,
+    }
+    let open_res: Result<PluggerEnvelope, str> = kernel_dispatch(mut k, mut sh, ShellCommand.Open { spec: spec })
+    let open_ok: bool = match open_res { .Ok(_) => true, .Err(_) => false }
+
+    let nav_res: Result<PluggerEnvelope, str> = kernel_dispatch(
+        mut k,
+        mut sh,
+        ShellCommand.NavigateHtml { html: "<h1>Hello from Ferro Plugger</h1>" },
+    )
+    let nav_ok: bool = match nav_res { .Ok(_) => true, .Err(_) => false }
+    let pipe_ok: bool = open_ok && nav_ok
+
+    let tck_passed: u64 = 0u64
+    let tck_failed: u64 = 0u64
+    if run_tck {
+        let tck_sh: PlatformShell = platform_create_shell()
+        let rep: TckReport = run_shell_tck(mut tck_sh)
+        tck_passed = rep.passed
+        tck_failed = rep.failed
+    }
+
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"contract_id\":\""
+        out.push(SHELL_CONTRACT_ID)
+        out.push("\",\"backend\":\"")
+        out.push(caps.backend)
+        out.push("\",\"target\":\"")
+        out.push(caps.target)
+        out.push("\",\"pipeline_ok\":")
+        if pipe_ok { out.push("true") } else { out.push("false") }
+        out.push(",\"tck_passed\":")
+        out.push_u64(tck_passed)
+        out.push(",\"tck_failed\":")
+        out.push_u64(tck_failed)
+        out.push("}\n")
+        platform_write_out(out)
+    } else if headless || run_tck {
+        let out: str = "ferro-plugger backend="
+        out.push(caps.backend)
+        out.push(" target=")
+        out.push(caps.target)
+        out.push(" pipeline_ok=")
+        if pipe_ok { out.push("true") } else { out.push("false") }
+        if run_tck {
+            out.push(" tck=")
+            out.push_u64(tck_passed)
+            out.push("/")
+            out.push_u64(tck_passed + tck_failed)
+        }
+        out.push("\n")
+        platform_write_out(out)
+    }
+
+    if !headless && !run_tck {
+        let rc: u8 = sh.run_loop()
+        return rc
+    }
+    sh.close()
+    if !pipe_ok || tck_failed > 0u64 { return 1u8 }
+    0u8
+}

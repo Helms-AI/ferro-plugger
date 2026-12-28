@@ -1,0 +1,74 @@
+// Ferro Plugger — Freestanding WASM32 Web DOM Provider (Minimal Host Imports).
+// Link flags: [] (runs in browser via providers/shell_web_wasm32/host.html)
+namespace plugger;
+
+extern fn dom_open(title: Ptr, title_len: u64, w: u32, h: u32) -> i32
+extern fn dom_load_html(html: Ptr, html_len: u64) -> i32
+extern fn dom_eval_js(script: Ptr, script_len: u64) -> i32
+extern fn dom_log(msg: Ptr, msg_len: u64)
+extern fn sh_next_uid() -> u64
+extern fn sh_fs_exists(mut p: str) -> bool
+extern fn sh_fs_read_str(mut p: str) -> str
+
+pub fn platform_write_out(s: str) {
+    dom_log(s.as_cstr(), s.len())
+}
+
+pub fn platform_has_flag(flag: str) -> bool {
+    flag == "--headless" || flag == "--tck" || flag == "--json"
+}
+
+pub struct PlatformShell {
+    pub is_open: bool,
+    pub headless: bool,
+}
+
+pub fn platform_create_shell() -> PlatformShell {
+    PlatformShell { is_open: false, headless: true }
+}
+
+impl ShellProvider for PlatformShell {
+    fn capabilities(self) -> ShellCapabilities {
+        ShellCapabilities {
+            target: "wasm32",
+            backend: "web-wasm32-dom",
+            has_webview: true,
+            has_eval_js: true,
+        }
+    }
+
+    fn open(mut self, spec: ShellWindowSpec) -> Result<ShellEvent, str> {
+        self.headless = spec.headless
+        let rc: i32 = dom_open(spec.title.as_cstr(), spec.title.len(), spec.width, spec.height)
+        if rc < 0i32 {
+            return Result<ShellEvent, str>.Err("web-wasm32-dom: dom_open rejected")
+        }
+        let _ = dom_load_html(spec.initial_html.as_cstr(), spec.initial_html.len())
+        self.is_open = true
+        Result<ShellEvent, str>.Ok(ShellEvent.Ready { backend: "web-wasm32-dom" })
+    }
+
+    fn load_html(mut self, html: str) -> Result<ShellEvent, str> {
+        let _ = dom_load_html(html.as_cstr(), html.len())
+        Result<ShellEvent, str>.Ok(ShellEvent.Loaded { bytes: html.len() })
+    }
+
+    fn eval_js(mut self, script: str) -> Result<str, str> {
+        let _ = dom_eval_js(script.as_cstr(), script.len())
+        Result<str, str>.Ok("dispatched")
+    }
+
+    fn run_loop(mut self) -> u8 {
+        0u8
+    }
+
+    fn close(mut self) {
+        self.is_open = false
+    }
+}
+
+pub fn plugger_wasm_boot() -> u64 {
+    let sh: PlatformShell = platform_create_shell()
+    let rep: TckReport = run_shell_tck(mut sh)
+    rep.passed
+}

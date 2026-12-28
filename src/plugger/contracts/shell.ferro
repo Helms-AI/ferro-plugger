@@ -44,11 +44,11 @@ pub trait ShellProvider {
 }
 
 impl CanonicalPayload for ShellCommand {
-    pub fn contract_id(self) -> str {
+    fn contract_id(self) -> str {
         SHELL_CONTRACT_ID
     }
 
-    pub fn op_name(self) -> str {
+    fn op_name(self) -> str {
         match self {
             .Open { .. } => "open",
             .NavigateHtml { .. } => "navigate_html",
@@ -57,7 +57,7 @@ impl CanonicalPayload for ShellCommand {
         }
     }
 
-    pub fn encode_canonical(self) -> str {
+    fn encode_canonical(self) -> str {
         match self {
             .Open { spec } => {
                 let s: str = "open:"
@@ -101,11 +101,11 @@ pub fn shell_event_to_str(ev: ShellEvent) -> str {
 }
 
 impl CanonicalPayload for ShellEvent {
-    pub fn contract_id(self) -> str {
+    fn contract_id(self) -> str {
         SHELL_CONTRACT_ID
     }
 
-    pub fn op_name(self) -> str {
+    fn op_name(self) -> str {
         match self {
             .Ready { .. } => "ready",
             .Loaded { .. } => "loaded",
@@ -114,7 +114,7 @@ impl CanonicalPayload for ShellEvent {
         }
     }
 
-    pub fn encode_canonical(self) -> str {
+    fn encode_canonical(self) -> str {
         shell_event_to_str(self)
     }
 }

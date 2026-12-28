@@ -1,0 +1,118 @@
+// Ferro Plugger — Linux ELF64 Native GTK3 + WebKitGTK Provider (Zero-C FFI).
+// Link flags: -lgtk-3 -lwebkit2gtk-4.1
+namespace plugger;
+
+extern fn gtk_init(argc: Ptr, argv: Ptr)
+extern fn gtk_window_new(kind: i32) -> Ptr
+extern fn gtk_window_set_title(win: Ptr, title: Ptr)
+extern fn gtk_window_set_default_size(win: Ptr, w: i32, h: i32)
+extern fn webkit_web_view_new() -> Ptr
+extern fn webkit_web_view_load_html(wv: Ptr, html: Ptr, base_uri: Ptr)
+extern fn webkit_web_view_evaluate_javascript(wv: Ptr, script: Ptr, len: i64, world: Ptr, uri: Ptr, canc: Ptr, cb: Ptr, ud: Ptr)
+extern fn gtk_container_add(container: Ptr, child: Ptr)
+extern fn gtk_widget_show_all(widget: Ptr)
+extern fn gtk_widget_destroy(widget: Ptr)
+extern fn gtk_main()
+extern fn gtk_main_quit()
+
+pub fn platform_write_out(s: str) {
+    std.sys.Stdio.write_out(s)
+}
+
+pub fn platform_has_flag(flag: str) -> bool {
+    let n: u64 = std.sys.Env.raw_argc()
+    let i: u64 = 1u64
+    while i < n {
+        if std.sys.Env.raw_arg(i) == flag { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+pub struct PlatformShell {
+    pub window: Ptr,
+    pub webview: Ptr,
+    pub headless: bool,
+    pub is_open: bool,
+}
+
+pub fn platform_create_shell() -> PlatformShell {
+    PlatformShell {
+        window: Ptr.null(),
+        webview: Ptr.null(),
+        headless: true,
+        is_open: false,
+    }
+}
+
+impl ShellProvider for PlatformShell {
+    pub fn capabilities(self) -> ShellCapabilities {
+        ShellCapabilities {
+            target: "linux-x86_64",
+            backend: "linux-webkitgtk",
+            has_webview: true,
+            has_eval_js: true,
+        }
+    }
+
+    pub fn open(mut self, spec: ShellWindowSpec) -> Result<ShellEvent, str> {
+        self.headless = spec.headless
+        self.is_open = true
+        if !spec.headless {
+            gtk_init(Ptr.null(), Ptr.null())
+            let win: Ptr = gtk_window_new(0i32)
+            let wv: Ptr = webkit_web_view_new()
+            if win.is_null() || wv.is_null() {
+                return Result<ShellEvent, str>.Err("linux-webkitgtk: window or WebKitWebView init failed")
+            }
+            gtk_window_set_title(win, spec.title.as_cstr())
+            gtk_window_set_default_size(win, spec.width.to_i32(), spec.height.to_i32())
+            gtk_container_add(win, wv)
+            webkit_web_view_load_html(wv, spec.initial_html.as_cstr(), Ptr.null())
+            gtk_widget_show_all(win)
+            self.window = win
+            self.webview = wv
+        }
+        Result<ShellEvent, str>.Ok(ShellEvent.Ready { backend: "linux-webkitgtk" })
+    }
+
+    pub fn load_html(mut self, html: str) -> Result<ShellEvent, str> {
+        if !self.webview.is_null() {
+            webkit_web_view_load_html(self.webview, html.as_cstr(), Ptr.null())
+        }
+        Result<ShellEvent, str>.Ok(ShellEvent.Loaded { bytes: html.len() })
+    }
+
+    pub fn eval_js(mut self, script: str) -> Result<str, str> {
+        if !self.webview.is_null() {
+            webkit_web_view_evaluate_javascript(
+                self.webview,
+                script.as_cstr(),
+                script.len().to_i64(),
+                Ptr.null(),
+                Ptr.null(),
+                Ptr.null(),
+                Ptr.null(),
+                Ptr.null(),
+            )
+        }
+        Result<str, str>.Ok("dispatched")
+    }
+
+    pub fn run_loop(mut self) -> u8 {
+        if !self.headless && !self.window.is_null() {
+            gtk_main()
+        }
+        0u8
+    }
+
+    pub fn close(mut self) {
+        if !self.window.is_null() {
+            gtk_widget_destroy(self.window)
+            if !self.headless { gtk_main_quit() }
+            self.window = Ptr.null()
+        }
+        self.webview = Ptr.null()
+        self.is_open = false
+    }
+}

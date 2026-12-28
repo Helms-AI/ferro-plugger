@@ -63,13 +63,13 @@ pub fn MetricsDecorator.new() -> MetricsDecorator {
 }
 
 impl MetricsDecorator {
-    pub fn record(mut self, ok: bool, dt_ns: u64) {
+    fn record(mut self, ok: bool, dt_ns: u64) {
         self.calls = self.calls + 1u64
         if ok { self.ok_count = self.ok_count + 1u64 } else { self.err_count = self.err_count + 1u64 }
         self.total_ns = self.total_ns.wrapping_add(dt_ns)
     }
 
-    pub fn avg_ns(self) -> u64 {
+    fn avg_ns(self) -> u64 {
         if self.calls == 0u64 { 0u64 } else { self.total_ns / self.calls }
     }
 }
@@ -126,7 +126,7 @@ pub fn CircuitBreakerDecorator.new(fail_threshold: u32, cooldown_ns: u64) -> Cir
 }
 
 impl CircuitBreakerDecorator {
-    pub fn allow(mut self, now_ns: u64) -> bool {
+    fn allow(mut self, now_ns: u64) -> bool {
         match self.state {
             .Closed => true,
             .HalfOpen => true,
@@ -141,12 +141,12 @@ impl CircuitBreakerDecorator {
         }
     }
 
-    pub fn record_ok(mut self) {
+    fn record_ok(mut self) {
         self.fail_count = 0u32
         self.state = BreakerState.Closed
     }
 
-    pub fn record_err(mut self, now_ns: u64) {
+    fn record_err(mut self, now_ns: u64) {
         self.fail_count = self.fail_count + 1u32
         if self.fail_count >= self.fail_threshold {
             self.state = BreakerState.Open

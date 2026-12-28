@@ -50,7 +50,7 @@ priv fn has_unsafe_html_pattern(s: str) -> bool {
 }
 
 impl GuardFilter for GuardChain {
-    pub fn check_env(self, env: PluggerEnvelope) -> Result<PluggerEnvelope, str> {
+    fn check_env(self, env: PluggerEnvelope) -> Result<PluggerEnvelope, str> {
         // Link 1: SchemaGuard
         if env.schema_version != 1u32 {
             return Result<PluggerEnvelope, str>.Err("guard: unsupported schema_version")
@@ -126,7 +126,7 @@ pub fn redact_secrets_in_str(s: str) -> str {
 }
 
 impl RedactorFilter for RedactorChain {
-    pub fn redact(self, env: PluggerEnvelope) -> PluggerEnvelope {
+    fn redact(self, env: PluggerEnvelope) -> PluggerEnvelope {
         if !self.enabled { return env }
         let cleaned: str = redact_secrets_in_str(env.payload)
         if cleaned == env.payload { return env }
@@ -171,13 +171,13 @@ pub fn RingAuditTap.new(capacity: u64) -> RingAuditTap {
 }
 
 impl RingAuditTap {
-    pub fn len(self) -> u64 {
+    fn len(self) -> u64 {
         self.records.len()
     }
 }
 
 impl AuditTap for RingAuditTap {
-    pub fn record(mut self, stage: str, env: PluggerEnvelope) {
+    fn record(mut self, stage: str, env: PluggerEnvelope) {
         let rec: AuditRecord = AuditRecord {
             stage: stage,
             corr_hex: env.corr.to_hex(),
@@ -211,13 +211,13 @@ pub fn VecDeadLetterSink.new() -> VecDeadLetterSink {
 }
 
 impl VecDeadLetterSink {
-    pub fn len(self) -> u64 {
+    fn len(self) -> u64 {
         self.entries.len()
     }
 }
 
 impl DeadLetterSink for VecDeadLetterSink {
-    pub fn push_dlq(mut self, reason: str, env: PluggerEnvelope) {
+    fn push_dlq(mut self, reason: str, env: PluggerEnvelope) {
         let dl_env: PluggerEnvelope = PluggerEnvelope {
             schema_version: env.schema_version,
             corr: env.corr,
@@ -258,7 +258,7 @@ pub fn ShellEventBus.new() -> ShellEventBus {
 }
 
 impl ShellEventBus {
-    pub fn publish(mut self, corr_hex: str, topic: str, payload: str, ts_ns: u64) {
+    fn publish(mut self, corr_hex: str, topic: str, payload: str, ts_ns: u64) {
         let ev: EventRecord = EventRecord {
             corr_hex: corr_hex,
             topic: topic,
@@ -274,11 +274,11 @@ impl ShellEventBus {
         self.published = self.published + 1u64
     }
 
-    pub fn count(self) -> u64 {
+    fn count(self) -> u64 {
         self.published
     }
 
-    pub fn events_for_corr(self, corr_hex: str) -> Vec<EventRecord> {
+    fn events_for_corr(self, corr_hex: str) -> Vec<EventRecord> {
         let out: Vec<EventRecord> = Vec.new()
         let i: u64 = 0u64
         while i < self.events.len() {
@@ -316,7 +316,7 @@ pub fn IdempotentReceiver.new(max_entries: u64) -> IdempotentReceiver {
 }
 
 impl IdempotentReceiver {
-    pub fn lookup(mut self, key_hex: str) -> Option<PluggerEnvelope> {
+    fn lookup(mut self, key_hex: str) -> Option<PluggerEnvelope> {
         let i: u64 = 0u64
         while i < self.entries.len() {
             if self.entries[i].key_hex == key_hex {
@@ -328,7 +328,7 @@ impl IdempotentReceiver {
         Option<PluggerEnvelope>.None
     }
 
-    pub fn store(mut self, key_hex: str, reply: PluggerEnvelope) {
+    fn store(mut self, key_hex: str, reply: PluggerEnvelope) {
         let ent: IdemEntry = IdemEntry { key_hex: key_hex, reply: reply }
         if self.entries.len() < self.max_entries {
             self.entries.push(ent)

@@ -18,7 +18,7 @@ pub fn ContractRouter.new() -> ContractRouter {
 }
 
 impl ContractRouter {
-    pub fn register(mut self, contract_id: str, route_tag: str) {
+    fn register(mut self, contract_id: str, route_tag: str) {
         self.routes.push(ContractRoute {
             contract_id: contract_id,
             route_tag: route_tag,
@@ -26,7 +26,7 @@ impl ContractRouter {
         })
     }
 
-    pub fn route(self, env: PluggerEnvelope) -> Result<str, str> {
+    fn route(self, env: PluggerEnvelope) -> Result<str, str> {
         let i: u64 = 0u64
         while i < self.routes.len() {
             let r: ContractRoute = self.routes[i]
@@ -141,37 +141,37 @@ pub fn PluggerKernelBuilder.new() -> PluggerKernelBuilder {
 }
 
 impl PluggerKernelBuilder {
-    pub fn with_target(mut self, target: str) {
+    fn with_target(mut self, target: str) {
         self.target = target
     }
 
-    pub fn with_max_payload(mut self, bytes: u64) {
+    fn with_max_payload(mut self, bytes: u64) {
         self.max_payload_bytes = bytes
     }
 
-    pub fn with_block_unsafe_html(mut self, yes: bool) {
+    fn with_block_unsafe_html(mut self, yes: bool) {
         self.block_unsafe_html = yes
     }
 
-    pub fn with_strict_integrity(mut self, yes: bool) {
+    fn with_strict_integrity(mut self, yes: bool) {
         self.strict_integrity = yes
     }
 
-    pub fn with_headless(mut self, yes: bool) {
+    fn with_headless(mut self, yes: bool) {
         self.headless = yes
     }
 
-    pub fn with_fail_threshold(mut self, n: u32) {
+    fn with_fail_threshold(mut self, n: u32) {
         self.fail_threshold = n
     }
 
-    pub fn with_lockfile(mut self, lock: PluggerLock, base_dir: str) {
+    fn with_lockfile(mut self, lock: PluggerLock, base_dir: str) {
         self.has_lock = true
         self.lock = lock
         self.base_dir = base_dir
     }
 
-    pub fn build(self) -> Result<PluggerContainer, str> {
+    fn build(self) -> Result<PluggerContainer, str> {
         if self.target.len() == 0u64 {
             return Result<PluggerContainer, str>.Err("builder: target cannot be empty")
         }

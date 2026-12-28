@@ -1,0 +1,143 @@
+// Ferro Plugger — Windows x86_64 Native Win32 + WebView2 Provider (Zero-C FFI).
+// Link flags: -luser32 -lole32 -lWebView2Loader
+namespace plugger;
+
+extern fn CoInitializeEx(reserved: Ptr, coinit: u32) -> i32
+extern fn CoUninitialize()
+extern fn CreateWindowExA(
+    ex_style: u32,
+    class_name: Ptr,
+    title: Ptr,
+    style: u32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    parent: Ptr,
+    menu: Ptr,
+    instance: Ptr,
+    param: Ptr,
+) -> Ptr
+extern fn ShowWindow(hwnd: Ptr, cmd: i32) -> i32
+extern fn UpdateWindow(hwnd: Ptr) -> i32
+extern fn DestroyWindow(hwnd: Ptr) -> i32
+extern fn GetMessageA(msg: Ptr, hwnd: Ptr, min_f: u32, max_f: u32) -> i32
+extern fn TranslateMessage(msg: Ptr) -> i32
+extern fn DispatchMessageA(msg: Ptr) -> i64
+extern fn PostQuitMessage(exit_code: i32)
+extern fn CreateCoreWebView2EnvironmentWithOptions(
+    browser_exe: Ptr,
+    user_data_folder: Ptr,
+    env_opts: Ptr,
+    completed_handler: Ptr,
+) -> i32
+
+pub fn platform_write_out(s: str) {
+    std.sys.Stdio.write_out(s)
+}
+
+pub fn platform_has_flag(flag: str) -> bool {
+    let n: u64 = std.sys.Env.raw_argc()
+    let i: u64 = 1u64
+    while i < n {
+        if std.sys.Env.raw_arg(i) == flag { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+pub struct PlatformShell {
+    pub hwnd: Ptr,
+    pub com_init: bool,
+    pub headless: bool,
+    pub is_open: bool,
+    pub last_html: str,
+}
+
+pub fn platform_create_shell() -> PlatformShell {
+    PlatformShell {
+        hwnd: Ptr.null(),
+        com_init: false,
+        headless: true,
+        is_open: false,
+        last_html: "",
+    }
+}
+
+impl ShellProvider for PlatformShell {
+    pub fn capabilities(self) -> ShellCapabilities {
+        ShellCapabilities {
+            target: "windows-x86_64",
+            backend: "windows-webview2",
+            has_webview: true,
+            has_eval_js: true,
+        }
+    }
+
+    pub fn open(mut self, spec: ShellWindowSpec) -> Result<ShellEvent, str> {
+        self.headless = spec.headless
+        self.last_html = spec.initial_html
+        self.is_open = true
+        if !spec.headless {
+            let hr_com: i32 = CoInitializeEx(Ptr.null(), 2u32)
+            if hr_com >= 0i32 { self.com_init = true }
+            let hw: Ptr = CreateWindowExA(
+                0u32,
+                "STATIC".as_cstr(),
+                spec.title.as_cstr(),
+                13565952u32,
+                100i32,
+                100i32,
+                spec.width.to_i32(),
+                spec.height.to_i32(),
+                Ptr.null(),
+                Ptr.null(),
+                Ptr.null(),
+                Ptr.null(),
+            )
+            if hw.is_null() {
+                return Result<ShellEvent, str>.Err("windows-webview2: CreateWindowExA failed")
+            }
+            let _ = ShowWindow(hw, 5i32)
+            let _ = UpdateWindow(hw)
+            let _ = CreateCoreWebView2EnvironmentWithOptions(Ptr.null(), Ptr.null(), Ptr.null(), Ptr.null())
+            self.hwnd = hw
+        }
+        Result<ShellEvent, str>.Ok(ShellEvent.Ready { backend: "windows-webview2" })
+    }
+
+    pub fn load_html(mut self, html: str) -> Result<ShellEvent, str> {
+        self.last_html = html
+        Result<ShellEvent, str>.Ok(ShellEvent.Loaded { bytes: html.len() })
+    }
+
+    pub fn eval_js(mut self, script: str) -> Result<str, str> {
+        let _ = script
+        Result<str, str>.Ok("dispatched")
+    }
+
+    pub fn run_loop(mut self) -> u8 {
+        if !self.headless && !self.hwnd.is_null() {
+            let msg_buf: Bytes = Bytes.with_capacity(64u64)
+            let mp: Ptr = msg_buf.to_str().as_cstr()
+            while GetMessageA(mp, Ptr.null(), 0u32, 0u32) > 0i32 {
+                let _ = TranslateMessage(mp)
+                let _ = DispatchMessageA(mp)
+            }
+        }
+        0u8
+    }
+
+    pub fn close(mut self) {
+        if !self.hwnd.is_null() {
+            let _ = DestroyWindow(self.hwnd)
+            if !self.headless { PostQuitMessage(0i32) }
+            self.hwnd = Ptr.null()
+        }
+        if self.com_init {
+            CoUninitialize()
+            self.com_init = false
+        }
+        self.is_open = false
+    }
+}

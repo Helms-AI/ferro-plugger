@@ -1,0 +1,216 @@
+// Ferro Plugger — Phase C 4-OS Provider Matrix, Live macOS WKWebView & TUI Swap Tests.
+namespace plugger.tests;
+
+priv fn pc_resolve_ferro_bin() -> str {
+    let b: str = std.sys.Env.var("FERRO_BIN")
+    if b.len() > 0u64 { return b }
+    if std.sys.Fs.exists("/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro") {
+        return "/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro"
+    }
+    "ferro"
+}
+
+priv fn pc_file_size_bytes(path: str) -> u64 {
+    let out: str = std.sys.Process.capture_sh("stat -f%z '${path}' 2>/dev/null || stat -c%s '${path}' 2>/dev/null").trim()
+    if out.len() == 0u64 { return 0u64 }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < out.len() {
+        let b: u8 = out.byte(i)
+        if b < 48u8 || b > 57u8 { break }
+        acc = acc * 10u64 + (b - 48u8).to_u64()
+        i = i + 1u64
+    }
+    acc
+}
+
+test "pc_01_app_is_os_agnostic_and_lockfile_sha256_verified" {
+    // 1. examples/hello_shell/main.ferro MUST contain ZERO extern fn or OS conditionals
+    assert std.sys.Fs.exists("examples/hello_shell/main.ferro")
+    let app_src: str = std.sys.Fs.read_str("examples/hello_shell/main.ferro")
+    assert !app_src.contains("extern fn")
+    assert !app_src.contains("objc_msgSend")
+    assert !app_src.contains("webkit_web_view")
+    assert !app_src.contains("CreateWindowExA")
+    assert !app_src.contains("dom_open")
+    assert app_src.contains("platform_create_shell")
+
+    // 2. examples/hello_shell/plugger.lock parses cleanly & passes SHA-256 verification for ALL 5 targets
+    assert std.sys.Fs.exists("examples/hello_shell/plugger.lock")
+    let lock_txt: str = std.sys.Fs.read_str("examples/hello_shell/plugger.lock")
+    let lock: PluggerLock = match parse_lockfile(lock_txt) {
+        .Ok(l) => l,
+        .Err(_) => PluggerLock { schema_version: 0u32, bindings: Vec.new() },
+    }
+    assert lock.schema_version == 1u32
+
+    let tgts: Vec<str> = Vec.new()
+    tgts.push("macos-arm64")
+    tgts.push("linux-x86_64")
+    tgts.push("linux-aarch64")
+    tgts.push("windows-x86_64")
+    tgts.push("wasm32")
+    let ti: u64 = 0u64
+    while ti < tgts.len() {
+        let b: ProviderBinding = match resolve_binding(lock, tgts[ti]) {
+            .Ok(v) => v,
+            .Err(_) => ProviderBinding {
+                target: "",
+                provider_id: "",
+                contract_id: "",
+                version: SemVer { major: 0u32, minor: 0u32, patch: 0u32 },
+                sources: Vec.new(),
+                link_flags: Vec.new(),
+                sha256_hex: "",
+            },
+        }
+        assert b.target == tgts[ti]
+        assert b.contract_id == SHELL_CONTRACT_ID
+        assert verify_binding_sha256(b, "examples/hello_shell")
+        ti = ti + 1u64
+    }
+}
+
+test "pc_02_live_macos_wkwebview_headless_tck_size_and_speed" {
+    let bin: str = pc_resolve_ferro_bin()
+    let out_bin: str = "/tmp/fp_pc02_hello_mac"
+    let out_ll: str = "/tmp/fp_pc02_hello_mac.ll"
+    let _ = std.sys.Process.exec_sh("rm -f '${out_bin}' '${out_ll}'")
+
+    // Warmup + IR emit check
+    let rc0: i32 = std.sys.Process.exec_sh("'${bin}' build --plugger examples/hello_shell/plugger.lock examples/hello_shell/main.ferro --emit-llvm '${out_ll}' -o '${out_bin}' >/dev/null 2>&1")
+    assert rc0 == 0i32
+
+    // Median-of-3 clean native builds (gate <= 500 ms)
+    let times: Vec<u64> = Vec.new()
+    let k: u64 = 0u64
+    while k < 3u64 {
+        let bout: str = std.sys.Process.capture_sh("'${bin}' build --plugger examples/hello_shell/plugger.lock examples/hello_shell/main.ferro -o '${out_bin}' 2>&1")
+        assert bout.contains("built native executable")
+        let i0: u64 = bout.find(" in ") + 4u64
+        let i1: u64 = bout.find(" ms ")
+        let ms_s: str = plug_str_slice(bout, i0, i1)
+        let ms: u64 = 0u64
+        let mi: u64 = 0u64
+        while mi < ms_s.len() {
+            ms = ms * 10u64 + (ms_s.byte(mi) - 48u8).to_u64()
+            mi = mi + 1u64
+        }
+        times.push(ms)
+        k = k + 1u64
+    }
+    sort_u64_vec(mut times)
+    let build_ms: u64 = times[1u64]
+
+    let sz: u64 = pc_file_size_bytes(out_bin)
+    let ir: str = std.sys.Fs.read_str(out_ll)
+    let nm: str = std.sys.Process.capture_sh("nm -u '${out_bin}' 2>&1")
+    let run_out: str = std.sys.Process.capture_sh("'${out_bin}' --headless --tck --json")
+
+    let _ = std.sys.Process.exec_sh("rm -f '${out_bin}' '${out_ll}'")
+
+    std.sys.Stdio.write_out("pc_02 macos_wkwebview median_build_ms=${build_ms} size_bytes=${sz}\n")
+    assert sz > 0u64 && sz <= 122880u64
+    assert build_ms <= 500u64
+    assert run_out.contains("\"schema_version\":1")
+    assert run_out.contains("\"backend\":\"macos-wkwebview\"")
+    assert run_out.contains("\"pipeline_ok\":true")
+    assert run_out.contains("\"tck_passed\":6")
+    assert run_out.contains("\"tck_failed\":0")
+    // Zero cross-OS symbol bleed
+    assert ir.contains("objc_msgSend")
+    assert !ir.contains("webkit_web_view_new")
+    assert !ir.contains("CreateWindowExA")
+    assert !ir.contains("dom_open")
+    assert !nm.contains("webkit_web_view")
+    assert !nm.contains("CreateWindowExA")
+}
+
+test "pc_03_compile_time_tui_swap_and_interactive_stdin_pipe" {
+    let bin: str = pc_resolve_ferro_bin()
+    let out_bin: str = "/tmp/fp_pc03_hello_tui"
+    let out_ll: str = "/tmp/fp_pc03_hello_tui.ll"
+    let _ = std.sys.Process.exec_sh("rm -f '${out_bin}' '${out_ll}'")
+
+    // Compile SAME examples/hello_shell/main.ferro with plugger.tui.lock (0 app edits!)
+    let rc: i32 = std.sys.Process.exec_sh("'${bin}' build --plugger examples/hello_shell/plugger.tui.lock examples/hello_shell/main.ferro --emit-llvm '${out_ll}' -o '${out_bin}' >/dev/null 2>&1")
+    assert rc == 0i32
+
+    let ir: str = std.sys.Fs.read_str(out_ll)
+    let tck_json: str = std.sys.Process.capture_sh("'${out_bin}' --headless --tck --json")
+    let pipe_out: str = std.sys.Process.capture_sh("printf ':tck\\n:html <h1>Hello Ferro TUI</h1>\\n:q\\n' | '${out_bin}'")
+    let _ = std.sys.Process.exec_sh("rm -f '${out_bin}' '${out_ll}'")
+
+    // Zero ObjC / GTK / Win32 symbols in pure-Ferro TUI build
+    assert !ir.contains("objc_msgSend")
+    assert !ir.contains("webkit_web_view_new")
+    assert !ir.contains("CreateWindowExA")
+    assert tck_json.contains("\"backend\":\"pure-ferro-tui\"")
+    assert tck_json.contains("\"tck_passed\":6")
+    assert tck_json.contains("\"tck_failed\":0")
+    assert pipe_out.contains("TUI_TCK_PASS:6/6")
+    assert pipe_out.contains("Hello Ferro TUI")
+}
+
+test "pc_04_cross_compile_linux_windows_wasm32_same_app" {
+    let bin: str = pc_resolve_ferro_bin()
+
+    // 1. Linux x86_64 ELF64 (WebKitGTK)
+    let lin_obj: str = "/tmp/fp_pc04_lin.o"
+    let lin_ll: str = "/tmp/fp_pc04_lin.ll"
+    let lrc: i32 = std.sys.Process.exec_sh("'${bin}' build --target linux-x86_64 --plugger examples/hello_shell/plugger.lock examples/hello_shell/main.ferro --emit-llvm '${lin_ll}' -o '${lin_obj}' >/dev/null 2>&1")
+    let lin_ft: str = std.sys.Process.capture_sh("file '${lin_obj}'")
+    let lin_ir: str = std.sys.Fs.read_str(lin_ll)
+    let _ = std.sys.Process.exec_sh("rm -f '${lin_obj}' '${lin_ll}'")
+    assert lrc == 0i32
+    assert lin_ft.contains("ELF 64-bit LSB relocatable")
+    assert lin_ir.contains("webkit_web_view_new")
+    assert !lin_ir.contains("objc_msgSend")
+    assert !lin_ir.contains("CreateWindowExA")
+
+    // 2. Windows x86_64 COFF (WebView2, 0 POSIX/ObjC undefs)
+    let win_obj: str = "/tmp/fp_pc04_win.obj"
+    let win_ll: str = "/tmp/fp_pc04_win.ll"
+    let wrc: i32 = std.sys.Process.exec_sh("'${bin}' build --target windows-x86_64 --plugger examples/hello_shell/plugger.lock examples/hello_shell/main.ferro --emit-llvm '${win_ll}' -o '${win_obj}' >/dev/null 2>&1")
+    let win_ft: str = std.sys.Process.capture_sh("file '${win_obj}'")
+    let win_ir: str = std.sys.Fs.read_str(win_ll)
+    let win_nm: str = std.sys.Process.capture_sh("nm -u '${win_obj}' 2>&1")
+    let _ = std.sys.Process.exec_sh("rm -f '${win_obj}' '${win_ll}'")
+    assert wrc == 0i32
+    assert win_ft.contains("COFF")
+    assert win_ft.contains("amd64")
+    assert win_ir.contains("CreateWindowExA")
+    assert win_ir.contains("CreateCoreWebView2EnvironmentWithOptions")
+    assert !win_ir.contains("objc_msgSend")
+    assert !win_ir.contains("pthread_")
+    assert !win_ir.contains("webkit_web_view_new")
+    assert !win_nm.contains("pthread_")
+    assert !win_nm.contains("objc_msgSend")
+
+    // 3. WASM32 (code+init_data <= 35 KB, Node WebAssembly.validate() == true, exports plugger_wasm_boot)
+    let wasm_obj: str = "/tmp/fp_pc04_wasm.o"
+    let wasm_ll: str = "/tmp/fp_pc04_wasm.ll"
+    let zrc: i32 = std.sys.Process.exec_sh("'${bin}' build --target wasm32 --plugger examples/hello_shell/plugger.lock examples/hello_shell/main.ferro --emit-llvm '${wasm_ll}' -o '${wasm_obj}' >/dev/null 2>&1")
+    let wasm_ir: str = std.sys.Fs.read_str(wasm_ll)
+    let vout: str = std.sys.Process.capture_sh("node -e \"const fs=require('fs'),z=require('zlib'); const b=fs.readFileSync('${wasm_obj}'); const ok=WebAssembly.validate(b); let p=8,code=0,init=0; const u=()=>{let v=0,s=0;while(true){const x=b[p++];v|=(x&127)<<s;if(!(x&128))return v;s+=7;}}; while(p<b.length){const id=b[p++],sz=u(),e=p+sz; if(id===10)code=sz; if(id===11){const c=u(); for(let i=0;i<c;i++){const m=u(); if(m===0){while(b[p++]!==11){}} const dl=u(); let az=true; for(let k=0;k<dl;k++){if(b[p+k]!==0){az=false;break;}} if(!az)init+=dl; p+=dl;}} p=e;} console.log('VALID='+ok+' CODE_DATA='+(code+init)+' GZIP='+z.gzipSync(b).length);\"")
+    let _ = std.sys.Process.exec_sh("rm -f '${wasm_obj}' '${wasm_ll}'")
+    std.sys.Stdio.write_out("pc_04 wasm32 ${vout}")
+    assert zrc == 0i32
+    assert wasm_ir.contains("define i64 @plugger_wasm_boot(")
+    assert wasm_ir.contains("dom_open")
+    assert !wasm_ir.contains("objc_msgSend")
+    assert !wasm_ir.contains("CreateWindowExA")
+    assert !wasm_ir.contains("webkit_web_view_new")
+    assert vout.contains("VALID=true")
+    let cd_idx: u64 = vout.find("CODE_DATA=") + 10u64
+    let cd_end: u64 = vout.find(" GZIP=")
+    let cd_str: str = plug_str_slice(vout, cd_idx, cd_end)
+    let cd_bytes: u64 = 0u64
+    let ci: u64 = 0u64
+    while ci < cd_str.len() {
+        cd_bytes = cd_bytes * 10u64 + (cd_str.byte(ci) - 48u8).to_u64()
+        ci = ci + 1u64
+    }
+    assert cd_bytes > 0u64 && cd_bytes <= 35840u64
+    assert std.sys.Fs.exists("providers/shell_web_wasm32/host.html")
+}

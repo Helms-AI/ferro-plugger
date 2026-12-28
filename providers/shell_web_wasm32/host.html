@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Ferro Plugger — WASM32 Shell Host</title>
+  <style>
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 24px; background: #0f1115; color: #e6edf3; }
+    #viewport { border: 1px solid #30363d; border-radius: 6px; padding: 16px; min-height: 120px; background: #161b22; }
+    pre { color: #8b949e; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Ferro Plugger WASM32</h1>
+  <div id="viewport">Waiting for WASM module…</div>
+  <pre id="log"></pre>
+  <script>
+    (async () => {
+      let memory;
+      const dec = new TextDecoder();
+      const readStr = (ptr, len) => dec.decode(new Uint8Array(memory.buffer, ptr, Number(len)));
+      const logEl = document.getElementById("log");
+      const vpEl = document.getElementById("viewport");
+      const titleEl = document.getElementById("title");
+      const imports = {
+        env: {
+          dom_open(p, n, w, h) { titleEl.textContent = `${readStr(p, n)} (${w}x${h})`; return 0; },
+          dom_load_html(p, n) { vpEl.innerHTML = readStr(p, n); return 0; },
+          dom_eval_js(p, n) { logEl.textContent += `[eval] ${readStr(p, n)}\n`; return 0; },
+          dom_log(p, n) { logEl.textContent += readStr(p, n); },
+          sh_next_uid: (() => { let id = 1n; return () => id++; })(),
+          sh_fs_exists() { return 0; },
+          sh_fs_read_str() { return 0; },
+        },
+      };
+      const res = await fetch("hello_shell.wasm");
+      const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), imports);
+      memory = instance.exports.memory;
+      const passed = instance.exports.plugger_wasm_boot();
+      logEl.textContent += `\nplugger_wasm_boot TCK passed=${passed}\n`;
+    })();
+  </script>
+</body>
+</html>
