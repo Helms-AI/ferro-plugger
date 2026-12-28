@@ -1,0 +1,477 @@
+// Ferro Plugger — @ferro/llm-transport@1 Pluggable Generative UI LLM Transport Seam.
+// Zero-vtable GoF Strategy / EIP Message Endpoint with Replay, Ollama HTTP & OpenAI SSE providers.
+namespace plugger;
+
+pub const LLM_TRANSPORT_CONTRACT_ID: str = ("@ferro/llm-transport@1")
+
+pub struct LlmPromptRequest {
+    pub model: str,
+    pub system_prompt: str,
+    pub user_prompt: str,
+    pub catalog_json: str,
+    pub protocol_id: str,
+}
+
+pub struct LlmStreamChunk {
+    pub frame_jsonl: str,
+    pub done: bool,
+    pub tokens_used: u64,
+}
+
+pub trait LlmTransport {
+    fn transport_id(self) -> str
+    fn stream_genui(mut self, req: LlmPromptRequest) -> Result<Vec<str>, str>
+}
+
+pub fn llm_frames_to_chunks(frames: Vec<str>) -> Vec<LlmStreamChunk> {
+    let out: Vec<LlmStreamChunk> = Vec.new()
+    let n: u64 = frames.len()
+    let i: u64 = 0u64
+    while i < n {
+        let f: str = frames[i]
+        let toks: u64 = (f.len() + 3u64) / 4u64
+        out.push(LlmStreamChunk {
+            frame_jsonl: f,
+            done: i + 1u64 == n,
+            tokens_used: toks,
+        })
+        i = i + 1u64
+    }
+    out
+}
+
+// ---- Safe HTTP URL Validation, Request Builders & JSONL/SSE Frame Extractors ----
+
+priv fn llm_starts_with(s: str, pre: str) -> bool {
+    if s.len() < pre.len() { return false }
+    let i: u64 = 0u64
+    while i < pre.len() {
+        if s.byte(i) != pre.byte(i) { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn llm_is_safe_http_url(url: str) -> bool {
+    let u: str = url.trim()
+    if !(llm_starts_with(u, "http://") || llm_starts_with(u, "https://")) {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < u.len() {
+        let b: u8 = u.byte(i)
+        let ok: bool = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8)
+            || b == 45u8 || b == 46u8 || b == 47u8 || b == 58u8 || b == 95u8
+            || b == 63u8 || b == 61u8 || b == 38u8 || b == 37u8
+        if !ok { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+priv fn llm_compose_system_prompt(req: LlmPromptRequest) -> str {
+    let out: str = req.system_prompt.clone()
+    if req.protocol_id.trim().len() > 0u64 {
+        out.push("\nTarget GenUI protocol: ")
+        out.push(req.protocol_id)
+    }
+    if req.catalog_json.trim().len() > 0u64 {
+        out.push("\nAllowed component catalog JSON: ")
+        out.push(req.catalog_json)
+    }
+    out
+}
+
+pub fn ollama_build_request_json(req: LlmPromptRequest) -> str {
+    let sys_p: str = llm_compose_system_prompt(req)
+    let out: str = "{\"model\":\""
+    plug_push_json_esc(mut out, req.model)
+    out.push("\",\"system\":\"")
+    plug_push_json_esc(mut out, sys_p)
+    out.push("\",\"prompt\":\"")
+    plug_push_json_esc(mut out, req.user_prompt)
+    out.push("\",\"stream\":false}\n")
+    out
+}
+
+pub fn openai_build_request_json(req: LlmPromptRequest) -> str {
+    let sys_p: str = llm_compose_system_prompt(req)
+    let out: str = "{\"model\":\""
+    plug_push_json_esc(mut out, req.model)
+    out.push("\",\"stream\":false,\"messages\":[{\"role\":\"system\",\"content\":\"")
+    plug_push_json_esc(mut out, sys_p)
+    out.push("\"},{\"role\":\"user\",\"content\":\"")
+    plug_push_json_esc(mut out, req.user_prompt)
+    out.push("\"}]}\n")
+    out
+}
+
+priv fn llm_decode_json_str_at(s: str, quote_pos: u64) -> str {
+    let n: u64 = s.len()
+    if quote_pos >= n || s.byte(quote_pos) != 34u8 { return "" }
+    let out: str = ""
+    let i: u64 = quote_pos + 1u64
+    while i < n {
+        let b: u8 = s.byte(i)
+        if b == 34u8 { return out }
+        if b == 92u8 && i + 1u64 < n {
+            let nx: u8 = s.byte(i + 1u64)
+            if nx == 110u8 { out.push_byte(10u8) }
+            else if nx == 114u8 { out.push_byte(13u8) }
+            else if nx == 116u8 { out.push_byte(9u8) }
+            else { out.push_byte(nx) }
+            i = i + 2u64
+        } else {
+            out.push_byte(b)
+            i = i + 1u64
+        }
+    }
+    out
+}
+
+priv fn llm_extract_json_string_field(raw: str, key: str) -> str {
+    let needle: str = "\""
+    needle.push(key)
+    needle.push("\":")
+    let pos: u64 = raw.find(needle)
+    if pos >= raw.len() { return "" }
+    let i: u64 = pos + needle.len()
+    while i < raw.len() && (raw.byte(i) == 32u8 || raw.byte(i) == 9u8) {
+        i = i + 1u64
+    }
+    if i < raw.len() && raw.byte(i) == 34u8 {
+        return llm_decode_json_str_at(raw, i)
+    }
+    ""
+}
+
+priv fn llm_push_json_lines(text: str, mut out: Vec<str>) {
+    let lines: Vec<str> = text.split("\n")
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let ln: str = lines[i].trim()
+        if llm_starts_with(ln, "data:") {
+            ln = plug_str_slice(ln, 5u64, ln.len()).trim()
+        }
+        let n: u64 = ln.len()
+        if n >= 2u64 && ln != "[DONE]" && !llm_starts_with(ln, "```") {
+            if ln.byte(0u64) == 123u8 && ln.byte(n - 1u64) == 125u8 {
+                out.push(ln)
+            }
+        }
+        i = i + 1u64
+    }
+}
+
+pub fn llm_extract_jsonl_frames(raw_text: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let trimmed: str = raw_text.trim()
+    if trimmed.len() == 0u64 { return out }
+
+    // Unwrap Ollama `{"response":"..."}` or OpenAI `{"content":"..."}` JSON envelope when present
+    let ol_inner: str = llm_extract_json_string_field(trimmed, "response")
+    if ol_inner.len() > 0u64 {
+        llm_push_json_lines(ol_inner, mut out)
+        if out.len() > 0u64 { return out }
+    }
+    let oa_inner: str = llm_extract_json_string_field(trimmed, "content")
+    if oa_inner.len() > 0u64 {
+        llm_push_json_lines(oa_inner, mut out)
+        if out.len() > 0u64 { return out }
+    }
+    llm_push_json_lines(trimmed, mut out)
+    out
+}
+
+pub fn openai_parse_sse_frames(raw_sse: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let lines: Vec<str> = raw_sse.split("\n")
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let ln: str = lines[i].trim()
+        if llm_starts_with(ln, "data:") {
+            let payload: str = plug_str_slice(ln, 5u64, ln.len()).trim()
+            if payload.len() >= 2u64 && payload != "[DONE]" {
+                let inner: str = llm_extract_json_string_field(payload, "content")
+                if inner.len() > 0u64 {
+                    llm_push_json_lines(inner, mut out)
+                } else if payload.byte(0u64) == 123u8 && payload.byte(payload.len() - 1u64) == 125u8 {
+                    out.push(payload)
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    if out.len() == 0u64 {
+        return llm_extract_jsonl_frames(raw_sse)
+    }
+    out
+}
+
+priv fn llm_validate_req(req: LlmPromptRequest) -> Result<bool, str> {
+    if req.model.trim().len() == 0u64 {
+        return Result<bool, str>.Err("llm_transport: empty model rejected")
+    }
+    if req.user_prompt.trim().len() == 0u64 {
+        return Result<bool, str>.Err("llm_transport: empty user_prompt rejected")
+    }
+    Result<bool, str>.Ok(true)
+}
+
+priv fn llm_http_post_json(url: str, body: str, timeout_sec: u32, auth_env: str) -> Result<str, str> {
+    if !llm_is_safe_http_url(url) {
+        return Result<str, str>.Err("llm_transport: unsafe or non-HTTP URL rejected")
+    }
+    let uid: u64 = std.sync.next_unique_id()
+    let req_p: str = "/tmp/fp_llm_req_"
+    req_p.push_u64(uid)
+    req_p.push(".json")
+    let out_p: str = "/tmp/fp_llm_out_"
+    out_p.push_u64(uid)
+    out_p.push(".txt")
+    let hdr_p: str = "/tmp/fp_llm_hdr_"
+    hdr_p.push_u64(uid)
+    hdr_p.push(".txt")
+
+    if !std.sys.Fs.write_str(req_p, body) {
+        return Result<str, str>.Err("llm_transport: failed writing request payload")
+    }
+
+    let hdr_content: str = "Content-Type: application/json\n"
+    if auth_env.trim().len() > 0u64 {
+        let tok: str = std.sys.Env.var(auth_env).trim()
+        if tok.len() > 0u64 {
+            hdr_content.push("Authorization: Bearer ")
+            hdr_content.push(tok)
+            hdr_content.push("\n")
+        }
+    }
+    let _ = std.sys.Fs.write_str(hdr_p, hdr_content)
+
+    let t_s: u32 = if timeout_sec == 0u32 { 5u32 } else { timeout_sec }
+    let cmd: str = "curl -sS --fail --connect-timeout 2 --max-time "
+    cmd.push_u64(t_s.to_u64())
+    cmd.push(" -X POST -H @'")
+    cmd.push(hdr_p)
+    cmd.push("' --data-binary @'")
+    cmd.push(req_p)
+    cmd.push("' '")
+    cmd.push(url)
+    cmd.push("' > '")
+    cmd.push(out_p)
+    cmd.push("' 2>/dev/null")
+
+    let rc: i32 = std.sys.Process.exec_sh(cmd)
+    let resp: str = if rc == 0i32 && std.sys.Fs.exists(out_p) { std.sys.Fs.read_str(out_p) } else { "" }
+    let _ = std.sys.Fs.remove(req_p)
+    let _ = std.sys.Fs.remove(out_p)
+    let _ = std.sys.Fs.remove(hdr_p)
+
+    if rc != 0i32 {
+        return Result<str, str>.Err("llm_transport: HTTP endpoint unreachable or returned error")
+    }
+    if resp.trim().len() == 0u64 {
+        return Result<str, str>.Err("llm_transport: empty HTTP response")
+    }
+    Result<str, str>.Ok(resp)
+}
+
+// ---- 1. ReplayLlmTransport (Deterministic Offline A2UI & OpenUI JSONL Streams) ----
+
+pub struct ReplayLlmTransport {
+    pub a2ui_frames: Vec<str>,
+    pub openui_frames: Vec<str>,
+    pub calls: u64,
+}
+
+pub fn ReplayLlmTransport.default_demo() -> ReplayLlmTransport {
+    let a2: Vec<str> = Vec.new()
+    a2.push("{\"surfaceUpdate\":{\"surfaceId\":\"llm_demo\",\"components\":[{\"id\":\"root\",\"component\":{\"Column\":{\"children\":{\"explicitList\":[\"hdr\",\"kpi\",\"btn\"]}}}},{\"id\":\"hdr\",\"component\":{\"Text\":{\"text\":{\"literalString\":\"Ferro Plugger Live Agent\"},\"variant\":\"heading\"}}},{\"id\":\"kpi\",\"component\":{\"MetricCard\":{\"label\":{\"literalString\":\"Transport Latency\"},\"text\":{\"path\":\"/llm/latency\"},\"detail\":\"@ferro/llm-transport@1\"}}},{\"id\":\"btn\",\"component\":{\"Button\":{\"label\":{\"literalString\":\"Refresh Stream\"},\"action\":\"refresh_llm\",\"tone\":\"secondary\"}}}]}}")
+    a2.push("{\"dataModelUpdate\":{\"surfaceId\":\"llm_demo\",\"contents\":[{\"key\":\"/llm/latency\",\"valueString\":\"0.4 ms\"}]}}")
+    a2.push("{\"beginRendering\":{\"surfaceId\":\"llm_demo\",\"root\":\"root\"}}")
+
+    let ou: Vec<str> = Vec.new()
+    ou.push("{\"type\":\"component\",\"surface\":\"llm_demo\",\"id\":\"root\",\"kind\":\"Column\",\"children\":[\"hdr\",\"kpi\",\"btn\"]}")
+    ou.push("{\"type\":\"component\",\"surface\":\"llm_demo\",\"id\":\"hdr\",\"kind\":\"Text\",\"text\":\"Ferro Plugger Live Agent\",\"props\":{\"variant\":\"heading\"}}")
+    ou.push("{\"type\":\"component\",\"surface\":\"llm_demo\",\"id\":\"kpi\",\"kind\":\"MetricCard\",\"label\":\"Transport Latency\",\"text\":{\"bind\":\"/llm/latency\"},\"props\":{\"detail\":\"@ferro/llm-transport@1\"}}")
+    ou.push("{\"type\":\"component\",\"surface\":\"llm_demo\",\"id\":\"btn\",\"kind\":\"Button\",\"label\":\"Refresh Stream\",\"action\":\"refresh_llm\",\"props\":{\"tone\":\"secondary\"}}")
+    ou.push("{\"type\":\"state\",\"surface\":\"llm_demo\",\"path\":\"/llm/latency\",\"value\":\"0.4 ms\"}")
+    ou.push("{\"type\":\"render\",\"surface\":\"llm_demo\",\"root\":\"root\"}")
+
+    ReplayLlmTransport { a2ui_frames: a2, openui_frames: ou, calls: 0u64 }
+}
+
+pub fn ReplayLlmTransport.custom(a2ui_frames: Vec<str>, openui_frames: Vec<str>) -> ReplayLlmTransport {
+    ReplayLlmTransport { a2ui_frames: a2ui_frames, openui_frames: openui_frames, calls: 0u64 }
+}
+
+impl LlmTransport for ReplayLlmTransport {
+    fn transport_id(self) -> str { "replay-offline" }
+
+    fn stream_genui(mut self, req: LlmPromptRequest) -> Result<Vec<str>, str> {
+        match llm_validate_req(req) {
+            .Err(e) => { return Result<Vec<str>, str>.Err(e) },
+            .Ok(_) => {},
+        }
+        self.calls = self.calls + 1u64
+        if req.protocol_id == "openui/1.0" || req.protocol_id == "openui" {
+            return Result<Vec<str>, str>.Ok(self.openui_frames)
+        }
+        Result<Vec<str>, str>.Ok(self.a2ui_frames)
+    }
+}
+
+// ---- 2. OllamaHttpTransport (Live Local Ollama /api/generate) ----
+
+pub struct OllamaHttpTransport {
+    pub base_url: str,
+    pub timeout_sec: u32,
+}
+
+pub fn OllamaHttpTransport.local() -> OllamaHttpTransport {
+    OllamaHttpTransport { base_url: "http://127.0.0.1:11434", timeout_sec: 15u32 }
+}
+
+pub fn OllamaHttpTransport.new(base_url: str, timeout_sec: u32) -> OllamaHttpTransport {
+    OllamaHttpTransport { base_url: base_url, timeout_sec: timeout_sec }
+}
+
+impl LlmTransport for OllamaHttpTransport {
+    fn transport_id(self) -> str { "ollama-http" }
+
+    fn stream_genui(mut self, req: LlmPromptRequest) -> Result<Vec<str>, str> {
+        match llm_validate_req(req) {
+            .Err(e) => { return Result<Vec<str>, str>.Err(e) },
+            .Ok(_) => {},
+        }
+        let endpoint: str = self.base_url.trim()
+        if !endpoint.contains("/api/generate") {
+            if endpoint.len() > 0u64 && endpoint.byte(endpoint.len() - 1u64) == 47u8 {
+                endpoint.push("api/generate")
+            } else {
+                endpoint.push("/api/generate")
+            }
+        }
+        let body: str = ollama_build_request_json(req)
+        let raw: str = match llm_http_post_json(endpoint, body, self.timeout_sec, "") {
+            .Ok(r) => r,
+            .Err(e) => { return Result<Vec<str>, str>.Err(e) },
+        }
+        let frames: Vec<str> = llm_extract_jsonl_frames(raw)
+        if frames.len() == 0u64 {
+            return Result<Vec<str>, str>.Err("ollama-http: response contained zero valid JSONL frames")
+        }
+        Result<Vec<str>, str>.Ok(frames)
+    }
+}
+
+// ---- 3. OpenAiSseTransport (Workshop llm-gateway / OpenAI-Compatible Endpoint) ----
+
+pub struct OpenAiSseTransport {
+    pub endpoint_url: str,
+    pub api_key_env: str,
+    pub timeout_sec: u32,
+}
+
+pub fn OpenAiSseTransport.local_gateway() -> OpenAiSseTransport {
+    OpenAiSseTransport {
+        endpoint_url: "http://127.0.0.1:8080/v1/chat/completions",
+        api_key_env: "OPENAI_API_KEY",
+        timeout_sec: 20u32,
+    }
+}
+
+pub fn OpenAiSseTransport.new(endpoint_url: str, api_key_env: str, timeout_sec: u32) -> OpenAiSseTransport {
+    OpenAiSseTransport { endpoint_url: endpoint_url, api_key_env: api_key_env, timeout_sec: timeout_sec }
+}
+
+impl LlmTransport for OpenAiSseTransport {
+    fn transport_id(self) -> str { "openai-sse" }
+
+    fn stream_genui(mut self, req: LlmPromptRequest) -> Result<Vec<str>, str> {
+        match llm_validate_req(req) {
+            .Err(e) => { return Result<Vec<str>, str>.Err(e) },
+            .Ok(_) => {},
+        }
+        let body: str = openai_build_request_json(req)
+        let raw: str = match llm_http_post_json(self.endpoint_url.trim(), body, self.timeout_sec, self.api_key_env) {
+            .Ok(r) => r,
+            .Err(e) => { return Result<Vec<str>, str>.Err(e) },
+        }
+        let frames: Vec<str> = openai_parse_sse_frames(raw)
+        if frames.len() == 0u64 {
+            return Result<Vec<str>, str>.Err("openai-sse: response contained zero valid JSONL frames")
+        }
+        Result<Vec<str>, str>.Ok(frames)
+    }
+}
+
+// ---- Executable @ferro/llm-transport@1 TCK ----
+
+priv fn llm_all_json_objs(frames: Vec<str>) -> bool {
+    if frames.len() == 0u64 { return false }
+    let i: u64 = 0u64
+    while i < frames.len() {
+        let s: str = frames[i].trim()
+        if s.len() < 2u64 || s.byte(0u64) != 123u8 || s.byte(s.len() - 1u64) != 125u8 {
+            return false
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn run_llm_transport_tck<L: LlmTransport>(mut tr: L) -> TckReport {
+    let tid: str = tr.transport_id()
+    let rep: TckReport = TckReport {
+        contract_id: LLM_TRANSPORT_CONTRACT_ID,
+        backend: tid,
+        passed: 0u64,
+        failed: 0u64,
+        checks: Vec.new(),
+    }
+
+    // 1. Non-empty transport_id
+    cap_push_tck(mut rep, "transport_id_non_empty", tid.len() > 0u64, tid)
+
+    // 2. Rejects empty user_prompt fail-closed
+    let empty_req: LlmPromptRequest = LlmPromptRequest {
+        model: "tck-model",
+        system_prompt: "sys",
+        user_prompt: "",
+        catalog_json: "{}",
+        protocol_id: "a2ui/0.9",
+    }
+    let c2: bool = match tr.stream_genui(empty_req) { .Err(_) => true, .Ok(_) => false }
+    cap_push_tck(mut rep, "rejects_empty_prompt", c2, "empty prompt rejected")
+
+    // 3. Streams valid A2UI 0.9 JSONL frames
+    let req_a2: LlmPromptRequest = LlmPromptRequest {
+        model: "tck-model",
+        system_prompt: "Emit A2UI 0.9 JSONL.",
+        user_prompt: "Render telemetry summary",
+        catalog_json: "{\"protocol\":\"a2ui/0.9\"}",
+        protocol_id: "a2ui/0.9",
+    }
+    let c3: bool = match tr.stream_genui(req_a2) {
+        .Ok(fs) => llm_all_json_objs(fs),
+        .Err(_) => false,
+    }
+    cap_push_tck(mut rep, "stream_a2ui_frames_valid", c3, "A2UI JSONL stream")
+
+    // 4. Streams valid OpenUI 1.0 JSONL frames
+    let req_ou: LlmPromptRequest = LlmPromptRequest {
+        model: "tck-model",
+        system_prompt: "Emit OpenUI 1.0 JSONL.",
+        user_prompt: "Render telemetry summary",
+        catalog_json: "{\"protocol\":\"openui/1.0\"}",
+        protocol_id: "openui/1.0",
+    }
+    let c4: bool = match tr.stream_genui(req_ou) {
+        .Ok(fs) => llm_all_json_objs(fs),
+        .Err(_) => false,
+    }
+    cap_push_tck(mut rep, "stream_openui_frames_valid", c4, "OpenUI JSONL stream")
+
+    rep
+}

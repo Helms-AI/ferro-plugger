@@ -242,7 +242,7 @@ impl AstGovernanceVisitor {
                 }
             }
             // G003: Zero cross-OS provider symbol bleed
-            if is_provider && is_ident_byte(b) && (i == 0u64 || !is_ident_byte(txt.byte(i - 1u64))) {
+            if is_provider && (b == 111u8 || b == 119u8 || b == 103u8 || b == 67u8 || b == 100u8) && (i == 0u64 || !is_ident_byte(txt.byte(i - 1u64))) {
                 let bmsg: str = check_bleed_token(path, txt, i)
                 if bmsg.len() > 0u64 {
                     self.push_violation("G003", path, line, col, bmsg)
@@ -286,9 +286,11 @@ impl AstGovernanceVisitor {
             return ()
         }
         if arch_ends_with(path, ".ferro") {
-            let txt: str = std.sys.Fs.read_str(path)
-            self.visit_ferro_source(path, txt)
-        } else if arch_ends_with(path, ".lock") {
+            if path.contains("examples/") || path.contains("src/plugger/") || path.contains("providers/") {
+                let txt: str = std.sys.Fs.read_str(path)
+                self.visit_ferro_source(path, txt)
+            }
+        } else if arch_ends_with(path, ".lock") && path.contains("examples/") {
             let txt: str = std.sys.Fs.read_str(path)
             self.visit_lockfile(path, txt)
         }

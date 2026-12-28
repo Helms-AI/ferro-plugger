@@ -1,0 +1,238 @@
+// Ferro Plugger — Step 1 Core OS & AI Capability Seams TDD Suite.
+// Covers @ferro/ipc@1, @ferro/secret-store@1, @ferro/fs-watch@1, @ferro/telemetry@1,
+// and @ferro/llm-transport@1 (Replay, Ollama HTTP, OpenAI SSE).
+namespace plugger.tests;
+
+test "cap_01_ipc_tck_across_four_swappable_providers" {
+    assert IPC_CONTRACT_ID == "@ferro/ipc@1"
+
+    let mem: MemoryIpcChannel = MemoryIpcChannel.new("mem://workbench")
+    let r_mem: TckReport = run_ipc_tck(mut mem)
+    assert r_mem.contract_id == IPC_CONTRACT_ID
+    assert r_mem.failed == 0u64 && r_mem.passed == 4u64
+
+    let unix: PosixUnixIpcChannel = PosixUnixIpcChannel.new("/tmp/ferro_plugger_ipc.sock")
+    assert unix.socket_path == "/tmp/ferro_plugger_ipc.sock"
+    let r_unix: TckReport = run_ipc_tck(mut unix)
+    assert r_unix.failed == 0u64 && r_unix.passed == 4u64
+
+    let pipe: WinNamedPipeIpcChannel = WinNamedPipeIpcChannel.new("ferro_plugger_bus")
+    assert pipe.pipe_name.contains("pipe")
+    let r_pipe: TckReport = run_ipc_tck(mut pipe)
+    assert r_pipe.failed == 0u64 && r_pipe.passed == 4u64
+
+    let web: WebMessageIpcChannel = WebMessageIpcChannel.new("https://workshop.helms.ai")
+    assert web.origin == "https://workshop.helms.ai"
+    let r_web: TckReport = run_ipc_tck(mut web)
+    assert r_web.failed == 0u64 && r_web.passed == 4u64
+}
+
+test "cap_02_secret_store_tck_and_zero_raw_secret_leak" {
+    assert SECRET_STORE_CONTRACT_ID == "@ferro/secret-store@1"
+
+    let ms: MemorySecretStore = MemorySecretStore.new("ferro.dev")
+    let r_ms: TckReport = run_secret_store_tck(mut ms)
+    assert r_ms.contract_id == SECRET_STORE_CONTRACT_ID
+    assert r_ms.failed == 0u64 && r_ms.passed == 6u64
+
+    let kc: MacOsKeychainStore = MacOsKeychainStore.new("ai.workshop.ferro")
+    let r_kc: TckReport = run_secret_store_tck(mut kc)
+    assert r_kc.failed == 0u64 && r_kc.passed == 6u64
+
+    let ls: LinuxLibsecretStore = LinuxLibsecretStore.new("default")
+    let r_ls: TckReport = run_secret_store_tck(mut ls)
+    assert r_ls.failed == 0u64 && r_ls.passed == 6u64
+
+    let dp: WinDpapiStore = WinDpapiStore.new("CurrentUser")
+    let r_dp: TckReport = run_secret_store_tck(mut dp)
+    assert r_dp.failed == 0u64 && r_dp.passed == 6u64
+
+    let cf: CfEdgeSecretStore = CfEdgeSecretStore.new("WORKSHOP_SECRETS")
+    let r_cf: TckReport = run_secret_store_tck(mut cf)
+    assert r_cf.failed == 0u64 && r_cf.passed == 6u64
+
+    // Explicit multi-key redaction check: raw secret MUST NEVER appear in summary
+    let check_store: MemorySecretStore = MemorySecretStore.new("audit")
+    assert match check_store.put_secret("openai_key", "sk-live-DO-NOT-LEAK-999111") { .Ok(v) => v, .Err(_) => false }
+    assert match check_store.put_secret("db_pass", "hunter2-ultra-secret-777") { .Ok(v) => v, .Err(_) => false }
+    let summary: str = check_store.redact_summary()
+    assert summary.contains("openai_key")
+    assert summary.contains("db_pass")
+    assert summary.contains("REDACTED")
+    assert !summary.contains("sk-live-DO-NOT-LEAK-999111")
+    assert !summary.contains("hunter2-ultra-secret-777")
+}
+
+test "cap_03_fs_watch_live_poll_and_os_descriptors" {
+    assert FS_WATCH_CONTRACT_ID == "@ferro/fs-watch@1"
+
+    let pw: PollFsWatcher = PollFsWatcher.new()
+    let r_pw: TckReport = run_fs_watch_tck(mut pw, "/tmp/fp_cap03_poll.txt")
+    assert r_pw.contract_id == FS_WATCH_CONTRACT_ID
+    assert r_pw.failed == 0u64 && r_pw.passed == 6u64
+
+    let mac: MacOsFsEvents = MacOsFsEvents.new(50u32)
+    let r_mac: TckReport = run_fs_watch_tck(mut mac, "/tmp/fp_cap03_mac.txt")
+    assert r_mac.failed == 0u64 && r_mac.passed == 6u64
+
+    let ino: LinuxInotify = LinuxInotify.new(4095u32)
+    let r_ino: TckReport = run_fs_watch_tck(mut ino, "/tmp/fp_cap03_linux.txt")
+    assert r_ino.failed == 0u64 && r_ino.passed == 6u64
+
+    let win: WinReadDirChanges = WinReadDirChanges.new(true)
+    let r_win: TckReport = run_fs_watch_tck(mut win, "/tmp/fp_cap03_win.txt")
+    assert r_win.failed == 0u64 && r_win.passed == 6u64
+}
+
+test "cap_04_telemetry_tck_and_otlp_json_parse" {
+    assert TELEMETRY_CONTRACT_ID == "@ferro/telemetry@1"
+
+    let noop: NoopTelemetrySink = NoopTelemetrySink.new()
+    let r_noop: TckReport = run_telemetry_tck(mut noop)
+    assert r_noop.contract_id == TELEMETRY_CONTRACT_ID
+    assert r_noop.failed == 0u64 && r_noop.passed == 3u64
+
+    let ring: RingJsonlTelemetrySink = RingJsonlTelemetrySink.new(2u64)
+    let r_ring: TckReport = run_telemetry_tck(mut ring)
+    assert r_ring.failed == 0u64 && r_ring.passed == 3u64
+
+    // Bounded ring eviction: capacity 2 with 3 emits drops oldest 1
+    let ring2: RingJsonlTelemetrySink = RingJsonlTelemetrySink.new(2u64)
+    ring2.emit_span(TelemetryEvent { trace_id: "t1", span_name: "span.drop", duration_ns: 100u64, status: "ok", attrs_json: "{}" })
+    ring2.emit_span(TelemetryEvent { trace_id: "t2", span_name: "span.keep1", duration_ns: 200u64, status: "ok", attrs_json: "{\"k\":1}" })
+    ring2.emit_span(TelemetryEvent { trace_id: "t3", span_name: "span.keep2", duration_ns: 300u64, status: "ok", attrs_json: "{\"k\":2}" })
+    assert ring2.dropped == 1u64
+    let ndjson: str = ring2.flush_json()
+    let tmp_nd: str = "/tmp/fp_cap04_ring.jsonl"
+    assert std.sys.Fs.write_str(tmp_nd, ndjson)
+    let rc_nd: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const lines=fs.readFileSync('${tmp_nd}','utf8').trim().split('\\n'); if(lines.length!==2) process.exit(1); const a=JSON.parse(lines[0]), b=JSON.parse(lines[1]); if(a.span_name!=='span.keep1' || b.span_name!=='span.keep2') process.exit(2);\"")
+    let _ = std.sys.Process.exec_sh("rm -f '${tmp_nd}'")
+    assert rc_nd == 0i32
+
+    // OTLP JSON sink TCK + Node JSON.parse() structural validation
+    let otlp: OtlpJsonTelemetrySink = OtlpJsonTelemetrySink.new("ferro-plugger")
+    let r_otlp: TckReport = run_telemetry_tck(mut otlp)
+    assert r_otlp.failed == 0u64 && r_otlp.passed == 3u64
+
+    let otlp2: OtlpJsonTelemetrySink = OtlpJsonTelemetrySink.new("ferro-plugger")
+    otlp2.emit_span(TelemetryEvent {
+        trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+        span_name: "genui.materialize",
+        duration_ns: 1550u64,
+        status: "ok",
+        attrs_json: "{\"protocol\":\"a2ui/0.9\"}",
+    })
+    let otlp_json: str = otlp2.flush_json()
+    let tmp_otlp: str = "/tmp/fp_cap04_otlp.json"
+    assert std.sys.Fs.write_str(tmp_otlp, otlp_json)
+    let rc_otlp: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const j=JSON.parse(fs.readFileSync('${tmp_otlp}','utf8')); const rs=j.resourceSpans&&j.resourceSpans[0]; const ss=rs&&rs.scopeSpans&&rs.scopeSpans[0]; const sp=ss&&ss.spans&&ss.spans[0]; if(!(sp && sp.traceId==='4bf92f3577b34da6a3ce929d0e0e4736' && sp.name==='genui.materialize' && ss.scope.name==='@ferro/telemetry@1')) process.exit(1);\"")
+    let _ = std.sys.Process.exec_sh("rm -f '${tmp_otlp}'")
+    assert rc_otlp == 0i32
+}
+
+test "cap_05_llm_transport_replay_tck_a2ui_and_openui" {
+    assert LLM_TRANSPORT_CONTRACT_ID == "@ferro/llm-transport@1"
+
+    let rep_tr: ReplayLlmTransport = ReplayLlmTransport.default_demo()
+    let r_llm: TckReport = run_llm_transport_tck(mut rep_tr)
+    assert r_llm.contract_id == LLM_TRANSPORT_CONTRACT_ID
+    assert r_llm.failed == 0u64 && r_llm.passed == 4u64
+
+    // Verify both A2UI 0.9 & OpenUI 1.0 replay streams emit valid JSON frames via Node JSON.parse()
+    let tr2: ReplayLlmTransport = ReplayLlmTransport.default_demo()
+    let req_a2: LlmPromptRequest = LlmPromptRequest {
+        model: "replay-demo",
+        system_prompt: "Emit A2UI 0.9 JSONL only.",
+        user_prompt: "Show build telemetry dashboard",
+        catalog_json: "{\"components\":[\"Column\",\"Text\",\"MetricCard\"]}",
+        protocol_id: "a2ui/0.9",
+    }
+    let a2_frames: Vec<str> = match tr2.stream_genui(req_a2) {
+        .Ok(fs) => fs,
+        .Err(_) => Vec.new(),
+    }
+    assert a2_frames.len() >= 3u64
+    let a2_chunks: Vec<LlmStreamChunk> = llm_frames_to_chunks(a2_frames)
+    assert a2_chunks.len() == a2_frames.len()
+    assert !a2_chunks[0u64].done
+    assert a2_chunks[a2_chunks.len() - 1u64].done
+    assert a2_chunks[0u64].tokens_used > 0u64
+
+    let req_ou: LlmPromptRequest = LlmPromptRequest {
+        model: "replay-demo",
+        system_prompt: "Emit OpenUI 1.0 JSONL only.",
+        user_prompt: "Show build telemetry dashboard",
+        catalog_json: "{\"components\":[\"Column\",\"Text\",\"MetricCard\"]}",
+        protocol_id: "openui/1.0",
+    }
+    let ou_frames: Vec<str> = match tr2.stream_genui(req_ou) {
+        .Ok(fs) => fs,
+        .Err(_) => Vec.new(),
+    }
+    assert ou_frames.len() >= 3u64
+
+    let a2_blob: str = ""
+    let i: u64 = 0u64
+    while i < a2_frames.len() { a2_blob.push(a2_frames[i]); a2_blob.push("\n"); i = i + 1u64 }
+    let ou_blob: str = ""
+    let j: u64 = 0u64
+    while j < ou_frames.len() { ou_blob.push(ou_frames[j]); ou_blob.push("\n"); j = j + 1u64 }
+
+    let tmp_a2: str = "/tmp/fp_cap05_a2.jsonl"
+    let tmp_ou: str = "/tmp/fp_cap05_ou.jsonl"
+    assert std.sys.Fs.write_str(tmp_a2, a2_blob)
+    assert std.sys.Fs.write_str(tmp_ou, ou_blob)
+    let vrc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const a=fs.readFileSync('${tmp_a2}','utf8').trim().split('\\n').map(l=>JSON.parse(l)); const o=fs.readFileSync('${tmp_ou}','utf8').trim().split('\\n').map(l=>JSON.parse(l)); if(!(a.some(x=>x.surfaceUpdate) && a.some(x=>x.dataModelUpdate) && a.some(x=>x.beginRendering))) process.exit(1); if(!(o.some(x=>x.type==='component') && o.some(x=>x.type==='state') && o.some(x=>x.type==='render'))) process.exit(2);\"")
+    let _ = std.sys.Process.exec_sh("rm -f '${tmp_a2}' '${tmp_ou}'")
+    assert vrc == 0i32
+}
+
+test "cap_06_ollama_and_openai_request_builders_extractors_and_unreachable_graceful_err" {
+    let req: LlmPromptRequest = LlmPromptRequest {
+        model: "qwen2.5-coder:7b",
+        system_prompt: "You are a strict @ferro/genui@1 emitter.",
+        user_prompt: "Render status card for node-1",
+        catalog_json: "{\"protocol\":\"a2ui/0.9\",\"components\":[]}",
+        protocol_id: "a2ui/0.9",
+    }
+
+    // 1. Ollama & OpenAI request JSON builders emit strict RFC 8259 JSON
+    let ol_body: str = ollama_build_request_json(req)
+    let oa_body: str = openai_build_request_json(req)
+    let tmp_ol: str = "/tmp/fp_cap06_ol.json"
+    let tmp_oa: str = "/tmp/fp_cap06_oa.json"
+    assert std.sys.Fs.write_str(tmp_ol, ol_body)
+    assert std.sys.Fs.write_str(tmp_oa, oa_body)
+    let jrc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const ol=JSON.parse(fs.readFileSync('${tmp_ol}','utf8')); const oa=JSON.parse(fs.readFileSync('${tmp_oa}','utf8')); if(!(ol.model==='qwen2.5-coder:7b' && ol.stream===false && ol.prompt.includes('node-1'))) process.exit(1); if(!(oa.model==='qwen2.5-coder:7b' && oa.stream===false && Array.isArray(oa.messages) && oa.messages.length===2 && oa.messages[0].role==='system' && oa.messages[1].role==='user')) process.exit(2);\"")
+    let _ = std.sys.Process.exec_sh("rm -f '${tmp_ol}' '${tmp_oa}'")
+    assert jrc == 0i32
+
+    // 2. JSONL frame extraction from Ollama response envelope + markdown fences
+    let fake_ol_resp: str = "{\"model\":\"qwen2.5-coder:7b\",\"response\":\"```jsonl\\n{\\\"surfaceUpdate\\\":{\\\"surfaceId\\\":\\\"s1\\\",\\\"components\\\":[]}}\\n{\\\"beginRendering\\\":{\\\"surfaceId\\\":\\\"s1\\\",\\\"root\\\":\\\"r\\\"}}\\n```\",\"done\":true}"
+    let ex_ol: Vec<str> = llm_extract_jsonl_frames(fake_ol_resp)
+    assert ex_ol.len() == 2u64
+    assert ex_ol[0u64].contains("surfaceUpdate")
+    assert ex_ol[1u64].contains("beginRendering")
+
+    // 3. SSE extraction for OpenAI-compatible streams
+    let fake_sse: str = "data: {\"type\":\"component\",\"surface\":\"s1\",\"id\":\"r\",\"kind\":\"Text\"}\n\ndata: {\"type\":\"render\",\"surface\":\"s1\",\"root\":\"r\"}\n\ndata: [DONE]\n"
+    let ex_sse: Vec<str> = openai_parse_sse_frames(fake_sse)
+    assert ex_sse.len() == 2u64
+    assert ex_sse[0u64].contains("\"type\":\"component\"")
+    assert ex_sse[1u64].contains("\"type\":\"render\"")
+
+    // 4. Unreachable local port fails gracefully with Result.Err (never crashes)
+    let ol_bad: OllamaHttpTransport = OllamaHttpTransport.new("http://127.0.0.1:19999", 1u32)
+    assert ol_bad.transport_id() == "ollama-http"
+    let ol_res: Result<Vec<str>, str> = ol_bad.stream_genui(req)
+    assert match ol_res { .Err(msg) => msg.len() > 0u64, .Ok(_) => false }
+
+    let oa_bad: OpenAiSseTransport = OpenAiSseTransport.new("http://127.0.0.1:19998/v1/chat/completions", "OPENAI_API_KEY", 1u32)
+    assert oa_bad.transport_id() == "openai-sse"
+    let oa_res: Result<Vec<str>, str> = oa_bad.stream_genui(req)
+    assert match oa_res { .Err(msg) => msg.len() > 0u64, .Ok(_) => false }
+
+    // 5. Unsafe non-HTTP URL rejected fail-closed before touching shell
+    let ol_inj: OllamaHttpTransport = OllamaHttpTransport.new("file:///etc/passwd;id", 1u32)
+    assert match ol_inj.stream_genui(req) { .Err(_) => true, .Ok(_) => false }
+}

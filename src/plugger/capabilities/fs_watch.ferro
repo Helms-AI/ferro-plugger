@@ -1,0 +1,221 @@
+// Ferro Plugger — @ferro/fs-watch@1 Filesystem Change-Detection Capability Seam.
+// Live BLAKE3 content-hash diffing via std.sys.Fs + std.hash.blake3 across 4 OS providers.
+namespace plugger;
+
+pub const FS_WATCH_CONTRACT_ID: str = ("@ferro/fs-watch@1")
+
+pub enum FsEventKind {
+    Created,
+    Modified,
+    Deleted,
+}
+
+pub struct FsWatchEvent {
+    pub path: str,
+    pub kind: FsEventKind,
+    pub digest_hex: str,
+    pub ts_ns: u64,
+}
+
+pub struct FsWatchEntry {
+    pub path: str,
+    pub existed: bool,
+    pub digest_hex: str,
+}
+
+pub trait FsWatcher {
+    fn watcher_id(self) -> str
+    fn watch_path(mut self, path: str) -> Result<bool, str>
+    fn poll_events(mut self) -> Result<Vec<FsWatchEvent>, str>
+}
+
+// ---- Live Content-Hash Diff Engine (std.sys.Fs + std.hash.blake3) ----
+
+priv fn fsw_snapshot_file(path: str) -> FsWatchEntry {
+    if std.sys.Fs.exists(path) {
+        let dig: str = blake3_hex(std.sys.Fs.read_str(path))
+        FsWatchEntry { path: path, existed: true, digest_hex: dig }
+    } else {
+        FsWatchEntry { path: path, existed: false, digest_hex: "" }
+    }
+}
+
+priv fn fsw_watch_path_impl(mut entries: Vec<FsWatchEntry>, path: str) -> Result<bool, str> {
+    if path.trim().len() == 0u64 {
+        return Result<bool, str>.Err("fs_watch: empty path rejected")
+    }
+    let snap: FsWatchEntry = fsw_snapshot_file(path)
+    let i: u64 = 0u64
+    while i < entries.len() {
+        if entries[i].path == path {
+            entries[i] = snap
+            return Result<bool, str>.Ok(true)
+        }
+        i = i + 1u64
+    }
+    entries.push(snap)
+    Result<bool, str>.Ok(true)
+}
+
+priv fn fsw_poll_events_impl(mut entries: Vec<FsWatchEntry>) -> Result<Vec<FsWatchEvent>, str> {
+    let evs: Vec<FsWatchEvent> = Vec.new()
+    let i: u64 = 0u64
+    while i < entries.len() {
+        let prev: FsWatchEntry = entries[i]
+        let now_exists: bool = std.sys.Fs.exists(prev.path)
+        if !prev.existed && now_exists {
+            let dig: str = blake3_hex(std.sys.Fs.read_str(prev.path))
+            entries[i] = FsWatchEntry { path: prev.path, existed: true, digest_hex: dig }
+            evs.push(FsWatchEvent {
+                path: prev.path,
+                kind: FsEventKind.Created,
+                digest_hex: dig,
+                ts_ns: std.perf.now_ns(),
+            })
+        } else if prev.existed && !now_exists {
+            entries[i] = FsWatchEntry { path: prev.path, existed: false, digest_hex: "" }
+            evs.push(FsWatchEvent {
+                path: prev.path,
+                kind: FsEventKind.Deleted,
+                digest_hex: "",
+                ts_ns: std.perf.now_ns(),
+            })
+        } else if prev.existed && now_exists {
+            let dig: str = blake3_hex(std.sys.Fs.read_str(prev.path))
+            if dig != prev.digest_hex {
+                entries[i] = FsWatchEntry { path: prev.path, existed: true, digest_hex: dig }
+                evs.push(FsWatchEvent {
+                    path: prev.path,
+                    kind: FsEventKind.Modified,
+                    digest_hex: dig,
+                    ts_ns: std.perf.now_ns(),
+                })
+            }
+        }
+        i = i + 1u64
+    }
+    Result<Vec<FsWatchEvent>, str>.Ok(evs)
+}
+
+// ---- 1. PollFsWatcher (Cross-OS Live BLAKE3 Poll Watcher) ----
+
+pub struct PollFsWatcher {
+    pub entries: Vec<FsWatchEntry>,
+}
+
+pub fn PollFsWatcher.new() -> PollFsWatcher {
+    PollFsWatcher { entries: Vec.new() }
+}
+
+impl FsWatcher for PollFsWatcher {
+    fn watcher_id(self) -> str { "poll-fs-watcher" }
+    fn watch_path(mut self, path: str) -> Result<bool, str> { fsw_watch_path_impl(mut self.entries, path) }
+    fn poll_events(mut self) -> Result<Vec<FsWatchEvent>, str> { fsw_poll_events_impl(mut self.entries) }
+}
+
+// ---- 2. MacOsFsEvents (macOS FSEvents Backend Descriptor) ----
+
+pub struct MacOsFsEvents {
+    pub latency_ms: u32,
+    pub entries: Vec<FsWatchEntry>,
+}
+
+pub fn MacOsFsEvents.new(latency_ms: u32) -> MacOsFsEvents {
+    MacOsFsEvents { latency_ms: latency_ms, entries: Vec.new() }
+}
+
+impl FsWatcher for MacOsFsEvents {
+    fn watcher_id(self) -> str { "macos-fsevents" }
+    fn watch_path(mut self, path: str) -> Result<bool, str> { fsw_watch_path_impl(mut self.entries, path) }
+    fn poll_events(mut self) -> Result<Vec<FsWatchEvent>, str> { fsw_poll_events_impl(mut self.entries) }
+}
+
+// ---- 3. LinuxInotify (Linux inotify Backend Descriptor) ----
+
+pub struct LinuxInotify {
+    pub mask_bits: u32,
+    pub entries: Vec<FsWatchEntry>,
+}
+
+pub fn LinuxInotify.new(mask_bits: u32) -> LinuxInotify {
+    LinuxInotify { mask_bits: mask_bits, entries: Vec.new() }
+}
+
+impl FsWatcher for LinuxInotify {
+    fn watcher_id(self) -> str { "linux-inotify" }
+    fn watch_path(mut self, path: str) -> Result<bool, str> { fsw_watch_path_impl(mut self.entries, path) }
+    fn poll_events(mut self) -> Result<Vec<FsWatchEvent>, str> { fsw_poll_events_impl(mut self.entries) }
+}
+
+// ---- 4. WinReadDirChanges (Windows ReadDirectoryChangesW Backend Descriptor) ----
+
+pub struct WinReadDirChanges {
+    pub watch_subtree: bool,
+    pub entries: Vec<FsWatchEntry>,
+}
+
+pub fn WinReadDirChanges.new(watch_subtree: bool) -> WinReadDirChanges {
+    WinReadDirChanges { watch_subtree: watch_subtree, entries: Vec.new() }
+}
+
+impl FsWatcher for WinReadDirChanges {
+    fn watcher_id(self) -> str { "win-read-dir-changes" }
+    fn watch_path(mut self, path: str) -> Result<bool, str> { fsw_watch_path_impl(mut self.entries, path) }
+    fn poll_events(mut self) -> Result<Vec<FsWatchEvent>, str> { fsw_poll_events_impl(mut self.entries) }
+}
+
+// ---- Executable @ferro/fs-watch@1 TCK ----
+
+pub fn run_fs_watch_tck<W: FsWatcher>(mut w: W, probe_path: str) -> TckReport {
+    let wid: str = w.watcher_id()
+    let rep: TckReport = TckReport {
+        contract_id: FS_WATCH_CONTRACT_ID,
+        backend: wid,
+        passed: 0u64,
+        failed: 0u64,
+        checks: Vec.new(),
+    }
+
+    // 1. Non-empty watcher_id
+    cap_push_tck(mut rep, "watcher_id_non_empty", wid.len() > 0u64, wid)
+
+    // 2. Rejects empty path fail-closed
+    let c2: bool = match w.watch_path("") { .Err(_) => true, .Ok(_) => false }
+    cap_push_tck(mut rep, "rejects_empty_path", c2, "empty path rejected")
+
+    // Start from clean absent temp file
+    let _ = std.sys.Fs.remove(probe_path)
+    let reg_ok: bool = match w.watch_path(probe_path) { .Ok(v) => v, .Err(_) => false }
+
+    // 3. Initial poll before creation emits 0 events
+    let e0: Vec<FsWatchEvent> = match w.poll_events() { .Ok(xs) => xs, .Err(_) => Vec.new() }
+    cap_push_tck(mut rep, "initial_poll_empty", reg_ok && e0.len() == 0u64, "no spurious initial events")
+
+    // 4. Create file -> detects Created with 64-char BLAKE3 digest
+    let _ = std.sys.Fs.write_str(probe_path, "ferro-watch-v1")
+    let e1: Vec<FsWatchEvent> = match w.poll_events() { .Ok(xs) => xs, .Err(_) => Vec.new() }
+    let d1: str = if e1.len() == 1u64 { e1[0u64].digest_hex } else { "" }
+    let c4: bool = e1.len() == 1u64
+        && match e1[0u64].kind { .Created => true, _ => false }
+        && d1.len() == 64u64
+    cap_push_tck(mut rep, "detects_created_with_blake3", c4, "Created + BLAKE3")
+
+    // 5. Modify file -> detects Modified with different 64-char BLAKE3 digest, unchanged poll -> 0 events
+    let _ = std.sys.Fs.write_str(probe_path, "ferro-watch-v2-edited")
+    let e2: Vec<FsWatchEvent> = match w.poll_events() { .Ok(xs) => xs, .Err(_) => Vec.new() }
+    let d2: str = if e2.len() == 1u64 { e2[0u64].digest_hex } else { "" }
+    let e2_idle: Vec<FsWatchEvent> = match w.poll_events() { .Ok(xs) => xs, .Err(_) => Vec.new() }
+    let c5: bool = e2.len() == 1u64
+        && match e2[0u64].kind { .Modified => true, _ => false }
+        && d2.len() == 64u64 && d2 != d1
+        && e2_idle.len() == 0u64
+    cap_push_tck(mut rep, "detects_modified_digest_change", c5, "Modified + idle clean")
+
+    // 6. Delete file -> detects Deleted
+    let _ = std.sys.Fs.remove(probe_path)
+    let e3: Vec<FsWatchEvent> = match w.poll_events() { .Ok(xs) => xs, .Err(_) => Vec.new() }
+    let c6: bool = e3.len() == 1u64 && match e3[0u64].kind { .Deleted => true, _ => false }
+    cap_push_tck(mut rep, "detects_deleted", c6, "Deleted event")
+
+    rep
+}

@@ -1,0 +1,191 @@
+// Ferro Plugger — @ferro/telemetry@1 Observability & Span Sink Capability Seam.
+// Zero-vtable EIP Wire Tap / TelemetrySink with Noop, Ring JSONL & OTLP JSON providers.
+namespace plugger;
+
+pub const TELEMETRY_CONTRACT_ID: str = ("@ferro/telemetry@1")
+
+pub struct TelemetryEvent {
+    pub trace_id: str,
+    pub span_name: str,
+    pub duration_ns: u64,
+    pub status: str,
+    pub attrs_json: str,
+}
+
+pub trait TelemetrySink {
+    fn sink_id(self) -> str
+    fn emit_span(mut self, ev: TelemetryEvent)
+    fn flush_json(mut self) -> str
+}
+
+// ---- 1. NoopTelemetrySink (Zero-Cost Sink) ----
+
+@derive(Copy)
+pub struct NoopTelemetrySink {
+    pub tag: u8,
+}
+
+pub fn NoopTelemetrySink.new() -> NoopTelemetrySink {
+    NoopTelemetrySink { tag: 0u8 }
+}
+
+impl TelemetrySink for NoopTelemetrySink {
+    fn sink_id(self) -> str { "noop" }
+
+    fn emit_span(mut self, ev: TelemetryEvent) {
+        let _ = ev
+    }
+
+    fn flush_json(mut self) -> str {
+        "{\"schema_version\":1,\"sink\":\"noop\",\"spans\":[]}\n"
+    }
+}
+
+// ---- 2. RingJsonlTelemetrySink (Bounded Ring Buffer -> NDJSON/JSONL) ----
+
+pub struct RingJsonlTelemetrySink {
+    pub cap: u64,
+    pub events: Vec<TelemetryEvent>,
+    pub dropped: u64,
+}
+
+pub fn RingJsonlTelemetrySink.new(cap: u64) -> RingJsonlTelemetrySink {
+    let c: u64 = if cap == 0u64 { 1u64 } else { cap }
+    RingJsonlTelemetrySink { cap: c, events: Vec.new(), dropped: 0u64 }
+}
+
+impl TelemetrySink for RingJsonlTelemetrySink {
+    fn sink_id(self) -> str { "ring-jsonl" }
+
+    fn emit_span(mut self, ev: TelemetryEvent) {
+        if self.events.len() >= self.cap {
+            let next: Vec<TelemetryEvent> = Vec.new()
+            let i: u64 = 1u64
+            while i < self.events.len() {
+                next.push(self.events[i])
+                i = i + 1u64
+            }
+            self.events = next
+            self.dropped = self.dropped + 1u64
+        }
+        self.events.push(ev)
+    }
+
+    fn flush_json(mut self) -> str {
+        if self.events.len() == 0u64 {
+            return "{\"schema_version\":1,\"sink\":\"ring-jsonl\",\"spans\":[]}\n"
+        }
+        let out: str = ""
+        let i: u64 = 0u64
+        while i < self.events.len() {
+            let ev: TelemetryEvent = self.events[i]
+            out.push("{\"schema_version\":1,\"trace_id\":\"")
+            plug_push_json_esc(mut out, ev.trace_id)
+            out.push("\",\"span_name\":\"")
+            plug_push_json_esc(mut out, ev.span_name)
+            out.push("\",\"duration_ns\":")
+            out.push_u64(ev.duration_ns)
+            out.push(",\"status\":\"")
+            plug_push_json_esc(mut out, ev.status)
+            out.push("\",\"attrs\":")
+            let at: str = ev.attrs_json.trim()
+            out.push(if at.len() > 0u64 && at.byte(0u64) == 123u8 { at } else { "{}" })
+            out.push("}\n")
+            i = i + 1u64
+        }
+        self.events = Vec.new()
+        out
+    }
+}
+
+// ---- 3. OtlpJsonTelemetrySink (OTLP/HTTP JSON Export) ----
+
+pub struct OtlpJsonTelemetrySink {
+    pub service_name: str,
+    pub events: Vec<TelemetryEvent>,
+}
+
+pub fn OtlpJsonTelemetrySink.new(service_name: str) -> OtlpJsonTelemetrySink {
+    let svc: str = if service_name.trim().len() > 0u64 { service_name } else { "ferro-plugger" }
+    OtlpJsonTelemetrySink { service_name: svc, events: Vec.new() }
+}
+
+impl TelemetrySink for OtlpJsonTelemetrySink {
+    fn sink_id(self) -> str { "otlp-json" }
+
+    fn emit_span(mut self, ev: TelemetryEvent) {
+        self.events.push(ev)
+    }
+
+    fn flush_json(mut self) -> str {
+        let out: str = "{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\""
+        plug_push_json_esc(mut out, self.service_name)
+        out.push("\"}}]},\"scopeSpans\":[{\"scope\":{\"name\":\"@ferro/telemetry@1\",\"version\":\"1.0.0\"},\"spans\":[")
+        let i: u64 = 0u64
+        while i < self.events.len() {
+            if i > 0u64 { out.push(",") }
+            let ev: TelemetryEvent = self.events[i]
+            out.push("{\"traceId\":\"")
+            plug_push_json_esc(mut out, ev.trace_id)
+            out.push("\",\"spanId\":\"")
+            out.push(std.text.fmt_hex_u64(i + 1u64, 16u64))
+            out.push("\",\"name\":\"")
+            plug_push_json_esc(mut out, ev.span_name)
+            out.push("\",\"startTimeUnixNano\":\"0\",\"endTimeUnixNano\":\"")
+            out.push_u64(ev.duration_ns)
+            out.push("\",\"status\":{\"code\":")
+            out.push(if ev.status == "error" { "2" } else { "1" })
+            out.push(",\"message\":\"")
+            plug_push_json_esc(mut out, ev.status)
+            out.push("\"},\"attributes\":[{\"key\":\"ferro.attrs\",\"value\":{\"stringValue\":\"")
+            plug_push_json_esc(mut out, ev.attrs_json)
+            out.push("\"}}]}")
+            i = i + 1u64
+        }
+        out.push("]}]}]}\n")
+        self.events = Vec.new()
+        out
+    }
+}
+
+// ---- Executable @ferro/telemetry@1 TCK ----
+
+pub fn run_telemetry_tck<T: TelemetrySink>(mut sink: T) -> TckReport {
+    let sid: str = sink.sink_id()
+    let rep: TckReport = TckReport {
+        contract_id: TELEMETRY_CONTRACT_ID,
+        backend: sid,
+        passed: 0u64,
+        failed: 0u64,
+        checks: Vec.new(),
+    }
+
+    // 1. Non-empty sink_id
+    cap_push_tck(mut rep, "sink_id_non_empty", sid.len() > 0u64, sid)
+
+    // 2. Emit 2 spans and flush non-empty JSON
+    sink.emit_span(TelemetryEvent {
+        trace_id: "trace-tck-01",
+        span_name: "plugger.dispatch",
+        duration_ns: 1200u64,
+        status: "ok",
+        attrs_json: "{\"op\":\"open\"}",
+    })
+    sink.emit_span(TelemetryEvent {
+        trace_id: "trace-tck-02",
+        span_name: "plugger.audit",
+        duration_ns: 450u64,
+        status: "ok",
+        attrs_json: "{}",
+    })
+    let f1: str = sink.flush_json()
+    let c2: bool = f1.trim().len() > 0u64 && f1.trim().byte(0u64) == 123u8
+    cap_push_tck(mut rep, "emit_and_flush_json", c2, "flush emitted JSON")
+
+    // 3. Second flush after drain succeeds cleanly
+    let f2: str = sink.flush_json()
+    let c3: bool = f2.trim().len() > 0u64 && f2.trim().byte(0u64) == 123u8
+    cap_push_tck(mut rep, "flush_drains_cleanly", c3, "drained flush clean")
+
+    rep
+}
