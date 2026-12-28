@@ -1,0 +1,476 @@
+// Ferro Plugger — Phase B Core GoF + EIP Microkernel & @ferro/shell@1 TCK Test Suite.
+namespace plugger.tests;
+
+priv struct MockShell {
+    pub backend_name: str,
+    pub is_open: bool,
+    pub open_count: u64,
+    pub load_count: u64,
+    pub eval_count: u64,
+    pub close_count: u64,
+    pub last_html: str,
+    pub fail_next_eval: bool,
+    pub fail_all_loads: bool,
+}
+
+priv fn MockShell.new(name: str) -> MockShell {
+    MockShell {
+        backend_name: name,
+        is_open: false,
+        open_count: 0u64,
+        load_count: 0u64,
+        eval_count: 0u64,
+        close_count: 0u64,
+        last_html: "",
+        fail_next_eval: false,
+        fail_all_loads: false,
+    }
+}
+
+impl ShellProvider for MockShell {
+    fn capabilities(self) -> ShellCapabilities {
+        ShellCapabilities {
+            target: "macos-arm64",
+            backend: self.backend_name,
+            has_webview: true,
+            has_eval_js: true,
+        }
+    }
+
+    fn open(mut self, spec: ShellWindowSpec) -> Result<ShellEvent, str> {
+        self.is_open = true
+        self.open_count = self.open_count + 1u64
+        self.last_html = spec.initial_html
+        Result<ShellEvent, str>.Ok(ShellEvent.Ready { backend: self.backend_name })
+    }
+
+    fn load_html(mut self, html: str) -> Result<ShellEvent, str> {
+        if self.fail_all_loads {
+            return Result<ShellEvent, str>.Err("mock load failure")
+        }
+        self.load_count = self.load_count + 1u64
+        self.last_html = html
+        Result<ShellEvent, str>.Ok(ShellEvent.Loaded { bytes: html.len() })
+    }
+
+    fn eval_js(mut self, script: str) -> Result<str, str> {
+        self.eval_count = self.eval_count + 1u64
+        if self.fail_next_eval {
+            self.fail_next_eval = false
+            return Result<str, str>.Err("mock js error")
+        }
+        let res: str = "eval:"
+        res.push(script)
+        Result<str, str>.Ok(res)
+    }
+
+    fn run_loop(mut self) -> u8 {
+        0u8
+    }
+
+    fn close(mut self) {
+        self.is_open = false
+        self.close_count = self.close_count + 1u64
+    }
+}
+
+priv fn sort_u64_vec(mut xs: Vec<u64>) {
+    let n: u64 = xs.len()
+    let i: u64 = 1u64
+    while i < n {
+        let key: u64 = xs[i]
+        let j: u64 = i
+        while j > 0u64 && xs[j - 1u64] > key {
+            xs[j] = xs[j - 1u64]
+            j = j - 1u64
+        }
+        xs[j] = key
+        i = i + 1u64
+    }
+}
+
+test "pb_01_model_semver_correlation_envelope_sha256" {
+    // 1. CorrelationId uniqueness & hex format (33 chars: 16-hex + '-' + 16-hex)
+    let c1: CorrelationId = CorrelationId.mint()
+    let c2: CorrelationId = CorrelationId.mint()
+    assert !c1.is_zero()
+    assert !c2.is_zero()
+    assert !c1.eq(c2)
+    let h1: str = c1.to_hex()
+    assert h1.len() == 33u64
+    assert h1.byte(16u64) == 45u8
+
+    // 2. SemVer parse, .cmp()/std.Ordering, compatibility, and bad SemVer rejection
+    let v123: SemVer = match parse_semver("1.2.3") {
+        .Ok(v) => v,
+        .Err(_) => SemVer { major: 0u32, minor: 0u32, patch: 0u32 },
+    }
+    let v140: SemVer = match parse_semver("1.4.0") {
+        .Ok(v) => v,
+        .Err(_) => SemVer { major: 0u32, minor: 0u32, patch: 0u32 },
+    }
+    let v200: SemVer = match parse_semver("2.0.0") {
+        .Ok(v) => v,
+        .Err(_) => SemVer { major: 0u32, minor: 0u32, patch: 0u32 },
+    }
+    assert v123.major == 1u32 && v123.minor == 2u32 && v123.patch == 3u32
+    assert semver_to_str(v123) == "1.2.3"
+    assert match semver_cmp(v123, v140) { .Less => true, _ => false }
+    assert match semver_cmp(v140, v140) { .Equal => true, _ => false }
+    assert match semver_cmp(v200, v140) { .Greater => true, _ => false }
+    assert semver_compatible(v123, v140)
+    assert !semver_compatible(v140, v123)
+    assert !semver_compatible(v123, v200)
+    let bad_sv: bool = match parse_semver("1.two.3") { .Err(_) => true, .Ok(_) => false }
+    assert bad_sv
+
+    // 3. FIPS 180-4 SHA-256 known vector ("abc") & Envelope sealing + tamper detection
+    let abc_sha: str = sha256_hex("abc")
+    assert abc_sha == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+    let cmd: ShellCommand = ShellCommand.NavigateHtml { html: "<p>hello</p>" }
+    let env: PluggerEnvelope = wrap_envelope(c1, cmd, std.perf.now_ns())
+    assert env.schema_version == 1u32
+    assert env.contract_id == SHELL_CONTRACT_ID
+    assert env.op == "navigate_html"
+    assert env.digest_hex.len() == 64u64
+    assert verify_envelope_digest(env)
+
+    // Tamper payload -> digest verification MUST fail!
+    let tampered: PluggerEnvelope = PluggerEnvelope {
+        schema_version: env.schema_version,
+        corr: env.corr,
+        kind: env.kind,
+        contract_id: env.contract_id,
+        op: env.op,
+        payload: "<p>evil</p>",
+        digest_hex: env.digest_hex,
+        ts_ns: env.ts_ns,
+    }
+    assert !verify_envelope_digest(tampered)
+}
+
+test "pb_02_lockfile_parse_render_integrity_and_fail_closed" {
+    let dir: str = "/tmp/fp_pb02_lock"
+    let _ = std.sys.Process.exec_sh("rm -rf '${dir}' && mkdir -p '${dir}/prov'")
+    let prov_file: str = "${dir}/prov/mock.ferro"
+    assert std.sys.Fs.write_str(prov_file, "namespace prov;\npub fn ping() -> u64 { 1u64 }\n")
+
+    let srcs: Vec<str> = Vec.new()
+    srcs.push("prov/mock.ferro")
+    let good_sha: str = match compute_sources_sha256(srcs, dir) {
+        .Ok(h) => h,
+        .Err(_) => "",
+    }
+    assert good_sha.len() == 64u64
+
+    let flags: Vec<str> = Vec.new()
+    flags.push("-framework")
+    flags.push("Cocoa")
+    let b0: ProviderBinding = ProviderBinding {
+        target: "macos-arm64",
+        provider_id: "shell-macos-wkwebview",
+        contract_id: SHELL_CONTRACT_ID,
+        version: SemVer { major: 1u32, minor: 0u32, patch: 0u32 },
+        sources: srcs,
+        link_flags: flags,
+        sha256_hex: good_sha,
+    }
+    let bs: Vec<ProviderBinding> = Vec.new()
+    bs.push(b0)
+    let lock_in: PluggerLock = PluggerLock { schema_version: 1u32, bindings: bs }
+    let rendered: str = render_lockfile_json(lock_in)
+
+    // Round-trip parse & resolve + SHA-256 verification
+    let parsed: PluggerLock = match parse_lockfile(rendered) {
+        .Ok(l) => l,
+        .Err(_) => PluggerLock { schema_version: 0u32, bindings: Vec.new() },
+    }
+    assert parsed.schema_version == 1u32
+    assert parsed.bindings.len() == 1u64
+    let res_b: ProviderBinding = match resolve_binding(parsed, "macos-arm64") {
+        .Ok(b) => b,
+        .Err(_) => b0,
+    }
+    assert res_b.provider_id == "shell-macos-wkwebview"
+    assert res_b.sources.len() == 1u64
+    assert res_b.link_flags.len() == 2u64
+    assert verify_binding_sha256(res_b, dir)
+
+    // Negative 1: Missing target rejected
+    let miss_ok: bool = match resolve_binding(parsed, "windows-x86_64") { .Err(_) => true, .Ok(_) => false }
+    assert miss_ok
+
+    // Negative 2: Tampered file -> SHA-256 verification MUST fail!
+    assert std.sys.Fs.write_str(prov_file, "namespace prov;\npub fn ping() -> u64 { 999u64 }\n")
+    assert !verify_binding_sha256(res_b, dir)
+
+    // Negative 3: Bad schema_version rejected
+    let bad_ver: bool = match parse_lockfile("{\"schema_version\":2,\"targets\":{}}") { .Err(_) => true, .Ok(_) => false }
+    assert bad_ver
+
+    // Negative 4: Unsafe link_flag rejected
+    let bad_flag: bool = match parse_lockfile("{\"schema_version\":1,\"targets\":{\"macos-arm64\":{\"provider_id\":\"p\",\"contract_id\":\"@ferro/shell@1\",\"version\":\"1.0.0\",\"sources\":[],\"link_flags\":[\"-framework\",\"Cocoa;id\"],\"sha256\":\"\"}}}") {
+        .Err(_) => true,
+        .Ok(_) => false,
+    }
+    assert bad_flag
+
+    let _ = std.sys.Process.exec_sh("rm -rf '${dir}'")
+}
+
+test "pb_03_nine_stage_pipeline_guards_redaction_dlq_idempotency_pubsub" {
+    let sh: MockShell = MockShell.new("mock-wk")
+    let guard: GuardChain = GuardChain.strict(256u64)
+    let red: RedactorChain = RedactorChain.default()
+    let audit: RingAuditTap = RingAuditTap.new(16u64)
+    let dlq: VecDeadLetterSink = VecDeadLetterSink.new()
+    let idem: IdempotentReceiver = IdempotentReceiver.new(16u64)
+    let bus: ShellEventBus = ShellEventBus.new()
+
+    // 1. Happy path + secret redaction + pre/post WireTap + Pub-Sub publish
+    let corr1: CorrelationId = CorrelationId.mint()
+    let secret_html: str = "<p>auth=Bearer super_secret_tok key=sk-live12345 gh=ghp_abc999</p>"
+    let cmd1: ShellCommand = ShellCommand.NavigateHtml { html: secret_html }
+    let env1: PluggerEnvelope = wrap_envelope(corr1, cmd1, std.perf.now_ns())
+    let r1: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+        mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, env1, cmd1
+    )
+    let rep1: PluggerEnvelope = match r1 {
+        .Ok(e) => e,
+        .Err(_) => env1,
+    }
+    assert match r1 { .Ok(_) => true, .Err(_) => false }
+    assert verify_envelope_digest(rep1)
+    assert sh.load_count == 1u64
+    // Redacted before reaching provider!
+    assert !sh.last_html.contains("super_secret_tok")
+    assert !sh.last_html.contains("sk-live12345")
+    assert !sh.last_html.contains("ghp_abc999")
+    assert sh.last_html.contains("[REDACTED]")
+    assert dlq.len() == 0u64
+    assert audit.len() == 2u64
+    assert bus.count() == 1u64
+    assert bus.events_for_corr(corr1.to_hex()).len() == 1u64
+
+    // 2. Idempotent replay with same correlation+cmd MUST NOT re-invoke provider!
+    let r1_dup: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+        mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, env1, cmd1
+    )
+    assert match r1_dup { .Ok(_) => true, .Err(_) => false }
+    assert sh.load_count == 1u64
+    assert idem.hits == 1u64
+
+    // 3. Adversarial Guard Deny -> Oversized payload routed to DLQ!
+    let big: str = ""
+    let bi: u64 = 0u64
+    while bi < 300u64 { big.push("A"); bi = bi + 1u64 }
+    let cmd_big: ShellCommand = ShellCommand.NavigateHtml { html: big }
+    let env_big: PluggerEnvelope = wrap_envelope(CorrelationId.mint(), cmd_big, std.perf.now_ns())
+    let r_big: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+        mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, env_big, cmd_big
+    )
+    assert match r_big { .Err(_) => true, .Ok(_) => false }
+    assert dlq.len() == 1u64
+    assert sh.load_count == 1u64
+
+    // 4. Adversarial Guard Deny -> Unsafe <script> HTML routed to DLQ!
+    let cmd_xss: ShellCommand = ShellCommand.NavigateHtml { html: "<script>alert(1)</script>" }
+    let env_xss: PluggerEnvelope = wrap_envelope(CorrelationId.mint(), cmd_xss, std.perf.now_ns())
+    let r_xss: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+        mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, env_xss, cmd_xss
+    )
+    assert match r_xss { .Err(_) => true, .Ok(_) => false }
+    assert dlq.len() == 2u64
+
+    // 5. Adversarial Bad Schema Version routed to DLQ!
+    let env_bad_sv: PluggerEnvelope = PluggerEnvelope {
+        schema_version: 99u32,
+        corr: CorrelationId.mint(),
+        kind: EnvelopeKind.Command,
+        contract_id: SHELL_CONTRACT_ID,
+        op: "navigate_html",
+        payload: "<p>ok</p>",
+        digest_hex: "",
+        ts_ns: 0u64,
+    }
+    let r_sv: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+        mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, env_bad_sv, ShellCommand.NavigateHtml { html: "<p>ok</p>" }
+    )
+    assert match r_sv { .Err(_) => true, .Ok(_) => false }
+    assert dlq.len() == 3u64
+}
+
+test "pb_04_decorators_tracing_metrics_breaker_memoize" {
+    let sh: MockShell = MockShell.new("mock-dec")
+    let tr: TracingDecorator = TracingDecorator.new(true)
+    let mt: MetricsDecorator = MetricsDecorator.new()
+    let cb: CircuitBreakerDecorator = CircuitBreakerDecorator.new(2u32, 60000000000u64)
+    let mm: MemoizeDecorator = MemoizeDecorator.new(8u64)
+
+    // Tracing + Metrics on open & load_html
+    let spec: ShellWindowSpec = ShellWindowSpec { title: "Demo", width: 800u32, height: 600u32, initial_html: "<p>hi</p>", headless: true }
+    let _ = trace_open(mut tr, mut sh, spec)
+    let _ = metrics_load_html(mut mt, mut sh, "<h1>ok</h1>")
+    assert tr.spans.len() == 1u64
+    assert mt.calls == 1u64 && mt.ok_count == 1u64 && mt.err_count == 0u64
+
+    // BLAKE3 MemoizeDecorator: 2nd identical eval_js hits cache without invoking provider
+    let e1: Result<str, str> = memo_eval_js(mut mm, mut sh, "1 + 1")
+    let e2: Result<str, str> = memo_eval_js(mut mm, mut sh, "1 + 1")
+    assert match e1 { .Ok(v) => v == "eval:1 + 1", .Err(_) => false }
+    assert match e2 { .Ok(v) => v == "eval:1 + 1", .Err(_) => false }
+    assert sh.eval_count == 1u64
+    assert mm.misses == 1u64 && mm.hits == 1u64
+
+    // CircuitBreakerDecorator: 2 consecutive failures -> Open -> fast-fails 3rd call without hitting provider!
+    sh.fail_all_loads = true
+    let _ = breaker_load_html(mut cb, mut sh, "<p>f1</p>")
+    let _ = breaker_load_html(mut cb, mut sh, "<p>f2</p>")
+    assert match cb.state { .Open => true, _ => false }
+    let calls_before: u64 = sh.load_count
+    let r3: Result<ShellEvent, str> = breaker_load_html(mut cb, mut sh, "<p>blocked</p>")
+    assert match r3 { .Err(_) => true, .Ok(_) => false }
+    assert sh.load_count == calls_before
+
+    // Cooldown recovery: Open -> HalfOpen -> Closed on subsequent ok
+    assert cb.allow(cb.open_until_ns + 1u64)
+    assert match cb.state { .HalfOpen => true, _ => false }
+    cb.record_ok()
+    assert match cb.state { .Closed => true, _ => false }
+
+    // RingAuditTap bounded wraparound
+    let ring: RingAuditTap = RingAuditTap.new(4u64)
+    let ri: u64 = 0u64
+    while ri < 10u64 {
+        ring.record("pre", wrap_envelope(CorrelationId.mint(), ShellCommand.Close, ri))
+        ri = ri + 1u64
+    }
+    assert ring.len() == 4u64
+    assert ring.total_recorded == 10u64
+}
+
+test "pb_05_builder_container_router_and_shell_tck" {
+    // 1. Fail-closed builder rejects max_payload == 0 and empty target
+    let b_bad1: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    b_bad1.with_max_payload(0u64)
+    assert match b_bad1.build() { .Err(_) => true, .Ok(_) => false }
+
+    let b_bad2: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    b_bad2.with_target("")
+    assert match b_bad2.build() { .Err(_) => true, .Ok(_) => false }
+
+    let b_bad3: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    b_bad3.with_strict_integrity(true)
+    assert match b_bad3.build() { .Err(_) => true, .Ok(_) => false }
+
+    // Strict integrity builder with verified vs tampered lockfile
+    let sdir: str = "/tmp/fp_pb05_strict"
+    let _ = std.sys.Process.exec_sh("rm -rf '${sdir}' && mkdir -p '${sdir}'")
+    assert std.sys.Fs.write_str("${sdir}/p.ferro", "namespace p;\npub fn v() -> u64 { 7u64 }\n")
+    let ss: Vec<str> = Vec.new()
+    ss.push("p.ferro")
+    let ssha: str = match compute_sources_sha256(ss, sdir) { .Ok(h) => h, .Err(_) => "" }
+    let sb: Vec<ProviderBinding> = Vec.new()
+    sb.push(ProviderBinding {
+        target: "macos-arm64",
+        provider_id: "p",
+        contract_id: SHELL_CONTRACT_ID,
+        version: SemVer { major: 1u32, minor: 0u32, patch: 0u32 },
+        sources: ss,
+        link_flags: Vec.new(),
+        sha256_hex: ssha,
+    })
+    let slock: PluggerLock = PluggerLock { schema_version: 1u32, bindings: sb }
+    let b_strict_ok: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    b_strict_ok.with_strict_integrity(true)
+    b_strict_ok.with_lockfile(slock, sdir)
+    assert match b_strict_ok.build() { .Ok(c) => c.ready, .Err(_) => false }
+
+    assert std.sys.Fs.write_str("${sdir}/p.ferro", "namespace p;\npub fn v() -> u64 { 999u64 }\n")
+    let b_strict_tamper: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    b_strict_tamper.with_strict_integrity(true)
+    b_strict_tamper.with_lockfile(slock, sdir)
+    assert match b_strict_tamper.build() { .Err(_) => true, .Ok(_) => false }
+    let _ = std.sys.Process.exec_sh("rm -rf '${sdir}'")
+
+    // 2. Valid 6-tier PluggerContainer + ContractRouter + kernel_dispatch
+    let b_ok: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    b_ok.with_target("macos-arm64")
+    b_ok.with_max_payload(4096u64)
+    b_ok.with_headless(true)
+    let k: PluggerContainer = match b_ok.build() {
+        .Ok(c) => c,
+        .Err(_) => PluggerContainer.empty(),
+    }
+    assert k.ready
+    assert match k.router.route(wrap_envelope(CorrelationId.mint(), ShellCommand.Close, 0u64)) {
+        .Ok(tag) => tag == "shell",
+        .Err(_) => false,
+    }
+    let unknown_env: PluggerEnvelope = PluggerEnvelope {
+        schema_version: 1u32,
+        corr: CorrelationId.mint(),
+        kind: EnvelopeKind.Command,
+        contract_id: "@ferro/unknown@1",
+        op: "noop",
+        payload: "",
+        digest_hex: "",
+        ts_ns: 0u64,
+    }
+    assert match k.router.route(unknown_env) { .Err(_) => true, .Ok(_) => false }
+
+    let sh: MockShell = MockShell.new("mock-container")
+    let dr: Result<PluggerEnvelope, str> = kernel_dispatch(mut k, mut sh, ShellCommand.NavigateHtml { html: "<b>hi</b>" })
+    assert match dr { .Ok(_) => true, .Err(_) => false }
+    assert k.metrics.calls == 1u64 && k.metrics.ok_count == 1u64
+
+    // 3. Executable @ferro/shell@1 TCK runner (all 6 conformance checks PASS)
+    let sh_tck: MockShell = MockShell.new("mock-tck")
+    let rep: TckReport = run_shell_tck(mut sh_tck)
+    assert rep.contract_id == SHELL_CONTRACT_ID
+    assert rep.backend == "mock-tck"
+    assert rep.failed == 0u64
+    assert rep.passed == 6u64
+}
+
+test "pb_06_guarded_pipeline_latency_under_5us" {
+    let sh: MockShell = MockShell.new("mock-bench")
+    let guard: GuardChain = GuardChain.strict(4096u64)
+    let red: RedactorChain = RedactorChain.default()
+    let audit: RingAuditTap = RingAuditTap.new(64u64)
+    let dlq: VecDeadLetterSink = VecDeadLetterSink.new()
+    let idem: IdempotentReceiver = IdempotentReceiver.new(64u64)
+    let bus: ShellEventBus = ShellEventBus.new()
+
+    // Warmup 32 invocations
+    let w: u64 = 0u64
+    while w < 32u64 {
+        let cmd: ShellCommand = ShellCommand.NavigateHtml { html: "<p>warm</p>" }
+        let env: PluggerEnvelope = wrap_envelope(CorrelationId.mint(), cmd, 0u64)
+        let _ = run_guarded_pipeline(mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, env, cmd)
+        w = w + 1u64
+    }
+
+    // Measure 25 batches of 64 invokes -> take median per-invoke ns
+    let samples: Vec<u64> = Vec.new()
+    let b: u64 = 0u64
+    while b < 25u64 {
+        let t0: u64 = std.perf.now_ns()
+        let i: u64 = 0u64
+        while i < 64u64 {
+            let cmd: ShellCommand = ShellCommand.NavigateHtml { html: "<p>bench</p>" }
+            let env: PluggerEnvelope = wrap_envelope(CorrelationId.mint(), cmd, t0)
+            let r: Result<PluggerEnvelope, str> = run_guarded_pipeline(mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, env, cmd)
+            assert match r { .Ok(_) => true, .Err(_) => false }
+            i = i + 1u64
+        }
+        let dt: u64 = std.perf.now_ns().wrapping_sub(t0)
+        samples.push(dt / 64u64)
+        b = b + 1u64
+    }
+    sort_u64_vec(mut samples)
+    let median_ns: u64 = samples[12u64]
+    std.sys.Stdio.write_out("pb_06 guarded_pipeline median_ns=${median_ns} (gate <= 5000 ns)\n")
+    assert median_ns <= 5000u64
+}

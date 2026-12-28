@@ -1,0 +1,289 @@
+// Ferro Plugger — Core Canonical Data Model, CorrelationId, SemVer & Envelope Wrapper.
+// Zero vtables, zero dynamic casts, FIPS 180-4 SHA-256 & BLAKE3 digests.
+namespace plugger;
+
+pub fn plug_str_slice(s: str, lo: u64, hi: u64) -> str {
+    let n: u64 = s.len()
+    let end: u64 = if hi > n { n } else { hi }
+    if lo >= end { return "" }
+    let out: str = ""
+    let i: u64 = lo
+    while i < end {
+        out.push_byte(s.byte(i))
+        i = i + 1u64
+    }
+    out
+}
+
+pub fn plug_path_join(dir: str, rel: str) -> str {
+    if rel.len() > 0u64 && rel.byte(0u64) == 47u8 { return rel }
+    if dir.len() == 0u64 || dir == "." { return rel }
+    let out: str = dir.clone()
+    if out.byte(out.len() - 1u64) != 47u8 { out.push_byte(47u8) }
+    out.push(rel)
+    out
+}
+
+pub fn plug_push_json_esc(mut out: str, s: str) {
+    let i: u64 = 0u64
+    let n: u64 = s.len()
+    while i < n {
+        let b: u8 = s.byte(i)
+        if b == 34u8 { out.push("\\\"") }
+        else if b == 92u8 { out.push("\\\\") }
+        else if b == 10u8 { out.push("\\n") }
+        else if b == 13u8 { out.push("\\r") }
+        else if b == 9u8 { out.push("\\t") }
+        else if b < 32u8 { out.push(" ") }
+        else { out.push_byte(b) }
+        i = i + 1u64
+    }
+}
+
+pub fn digest32_to_hex(d: [u8; 32]) -> str {
+    let lut: str = "0123456789abcdef"
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < 32u64 {
+        let b: u8 = d[i]
+        out.push_byte(lut.byte((b >> 4u8).to_u64()))
+        out.push_byte(lut.byte((b & 15u8).to_u64()))
+        i = i + 1u64
+    }
+    out
+}
+
+pub fn sha256_hex(s: str) -> str {
+    let bs: Bytes = std.bytes.from_str(s)
+    let d: [u8; 32] = std.hash.sha256(bs.view_of())
+    digest32_to_hex(d)
+}
+
+pub fn blake3_hex(s: str) -> str {
+    let bs: Bytes = std.bytes.from_str(s)
+    let d: [u8; 32] = std.hash.blake3(bs.view_of())
+    digest32_to_hex(d)
+}
+
+pub fn is_valid_utf8(s: str) -> bool {
+    try {
+        std.bytes.validate_utf8(s)
+        true
+    } catch {
+        _ => false
+    }
+}
+
+// ---- EIP Correlation Identifier ----
+
+@derive(Copy)
+pub struct CorrelationId {
+    pub hi: u64,
+    pub lo: u64,
+}
+
+pub fn CorrelationId.mint() -> CorrelationId {
+    CorrelationId {
+        hi: std.perf.now_ns(),
+        lo: std.sync.next_unique_id(),
+    }
+}
+
+pub fn CorrelationId.zero() -> CorrelationId {
+    CorrelationId { hi: 0u64, lo: 0u64 }
+}
+
+impl CorrelationId {
+    pub fn is_zero(self) -> bool {
+        self.hi == 0u64 && self.lo == 0u64
+    }
+
+    pub fn eq(self, other: CorrelationId) -> bool {
+        self.hi == other.hi && self.lo == other.lo
+    }
+
+    pub fn to_hex(self) -> str {
+        let out: str = std.text.fmt_hex_u64(self.hi, 16u64)
+        out.push_byte(45u8)
+        out.push(std.text.fmt_hex_u64(self.lo, 16u64))
+        out
+    }
+}
+
+// ---- Strict Semantic Versioning (using .cmp() / std.Ordering) ----
+
+@derive(Copy)
+pub struct SemVer {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
+
+priv fn parse_u32_part(s: str) -> Result<u32, str> {
+    if s.len() == 0u64 || s.len() > 9u64 {
+        return Result<u32, str>.Err("invalid semver numeric component")
+    }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b: u8 = s.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return Result<u32, str>.Err("non-digit in semver")
+        }
+        acc = acc * 10u64 + (b - 48u8).to_u64()
+        i = i + 1u64
+    }
+    Result<u32, str>.Ok(acc.to_u32())
+}
+
+pub fn parse_semver(s: str) -> Result<SemVer, str> {
+    let parts: Vec<str> = s.trim().split(".")
+    if parts.len() != 3u64 {
+        return Result<SemVer, str>.Err("semver must have major.minor.patch")
+    }
+    let maj: u32 = match parse_u32_part(parts[0u64]) {
+        .Ok(v) => v,
+        .Err(e) => { return Result<SemVer, str>.Err(e) },
+    }
+    let min: u32 = match parse_u32_part(parts[1u64]) {
+        .Ok(v) => v,
+        .Err(e) => { return Result<SemVer, str>.Err(e) },
+    }
+    let pat: u32 = match parse_u32_part(parts[2u64]) {
+        .Ok(v) => v,
+        .Err(e) => { return Result<SemVer, str>.Err(e) },
+    }
+    Result<SemVer, str>.Ok(SemVer { major: maj, minor: min, patch: pat })
+}
+
+pub fn semver_cmp(a: SemVer, b: SemVer) -> std.Ordering {
+    match a.major.cmp(b.major) {
+        .Equal => match a.minor.cmp(b.minor) {
+            .Equal => a.patch.cmp(b.patch),
+            .Less => std.Ordering.Less,
+            .Greater => std.Ordering.Greater,
+        },
+        .Less => std.Ordering.Less,
+        .Greater => std.Ordering.Greater,
+    }
+}
+
+pub fn semver_compatible(required: SemVer, actual: SemVer) -> bool {
+    if required.major != actual.major { return false }
+    match semver_cmp(actual, required) {
+        .Less => false,
+        .Equal => true,
+        .Greater => true,
+    }
+}
+
+pub fn semver_to_str(v: SemVer) -> str {
+    let out: str = ""
+    out.push_u64(v.major.to_u64())
+    out.push_byte(46u8)
+    out.push_u64(v.minor.to_u64())
+    out.push_byte(46u8)
+    out.push_u64(v.patch.to_u64())
+    out
+}
+
+// ---- EIP Canonical Data Model & Envelope Wrapper ----
+
+pub enum EnvelopeKind {
+    Command,
+    Event,
+    Reply,
+    DeadLetter,
+}
+
+pub struct PluggerEnvelope {
+    pub schema_version: u32,
+    pub corr: CorrelationId,
+    pub kind: EnvelopeKind,
+    pub contract_id: str,
+    pub op: str,
+    pub payload: str,
+    pub digest_hex: str,
+    pub ts_ns: u64,
+}
+
+pub trait CanonicalPayload {
+    fn contract_id(self) -> str
+    fn op_name(self) -> str
+    fn encode_canonical(self) -> str
+}
+
+pub fn envelope_kind_name(k: EnvelopeKind) -> str {
+    match k {
+        .Command => "command",
+        .Event => "event",
+        .Reply => "reply",
+        .DeadLetter => "dead_letter",
+    }
+}
+
+pub fn envelope_canonical_input(schema_version: u32, corr_hex: str, kind_tag: str, contract_id: str, op: str, payload: str) -> str {
+    let s: str = ""
+    s.push_u64(schema_version.to_u64())
+    s.push_byte(124u8)
+    s.push(corr_hex)
+    s.push_byte(124u8)
+    s.push(kind_tag)
+    s.push_byte(124u8)
+    s.push(contract_id)
+    s.push_byte(124u8)
+    s.push(op)
+    s.push_byte(124u8)
+    s.push(payload)
+    s
+}
+
+pub fn wrap_envelope<P: CanonicalPayload>(corr: CorrelationId, p: P, ts_ns: u64) -> PluggerEnvelope {
+    let cid: str = p.contract_id()
+    let opn: str = p.op_name()
+    let pay: str = p.encode_canonical()
+    let canon: str = envelope_canonical_input(1u32, corr.to_hex(), "command", cid, opn, pay)
+    let dig: str = sha256_hex(canon)
+    PluggerEnvelope {
+        schema_version: 1u32,
+        corr: corr,
+        kind: EnvelopeKind.Command,
+        contract_id: cid,
+        op: opn,
+        payload: pay,
+        digest_hex: dig,
+        ts_ns: ts_ns,
+    }
+}
+
+pub fn seal_reply_envelope_with(corr: CorrelationId, corr_hex: str, contract_id: str, op: str, payload: str, ts_ns: u64) -> PluggerEnvelope {
+    let canon: str = envelope_canonical_input(1u32, corr_hex, "reply", contract_id, op, payload)
+    let dig: str = sha256_hex(canon)
+    PluggerEnvelope {
+        schema_version: 1u32,
+        corr: corr,
+        kind: EnvelopeKind.Reply,
+        contract_id: contract_id,
+        op: op,
+        payload: payload,
+        digest_hex: dig,
+        ts_ns: ts_ns,
+    }
+}
+
+pub fn seal_reply_envelope(corr: CorrelationId, contract_id: str, op: str, payload: str, ts_ns: u64) -> PluggerEnvelope {
+    seal_reply_envelope_with(corr, corr.to_hex(), contract_id, op, payload, ts_ns)
+}
+
+pub fn verify_envelope_digest(env: PluggerEnvelope) -> bool {
+    if env.digest_hex.len() != 64u64 { return false }
+    let canon: str = envelope_canonical_input(
+        env.schema_version,
+        env.corr.to_hex(),
+        envelope_kind_name(env.kind),
+        env.contract_id,
+        env.op,
+        env.payload,
+    )
+    sha256_hex(canon) == env.digest_hex
+}

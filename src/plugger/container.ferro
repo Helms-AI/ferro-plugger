@@ -1,0 +1,263 @@
+// Ferro Plugger — GoF Fail-Closed Builder, 6-Tier DI Container & EIP Content-Based Router.
+namespace plugger;
+
+// ---- EIP Content-Based Router: ContractRouter ----
+
+pub struct ContractRoute {
+    pub contract_id: str,
+    pub route_tag: str,
+    pub active: bool,
+}
+
+pub struct ContractRouter {
+    pub routes: Vec<ContractRoute>,
+}
+
+pub fn ContractRouter.new() -> ContractRouter {
+    ContractRouter { routes: Vec.new() }
+}
+
+impl ContractRouter {
+    pub fn register(mut self, contract_id: str, route_tag: str) {
+        self.routes.push(ContractRoute {
+            contract_id: contract_id,
+            route_tag: route_tag,
+            active: true,
+        })
+    }
+
+    pub fn route(self, env: PluggerEnvelope) -> Result<str, str> {
+        let i: u64 = 0u64
+        while i < self.routes.len() {
+            let r: ContractRoute = self.routes[i]
+            if r.active && r.contract_id == env.contract_id {
+                return Result<str, str>.Ok(r.route_tag)
+            }
+            i = i + 1u64
+        }
+        let msg: str = "router: no active route for contract "
+        msg.push(env.contract_id)
+        Result<str, str>.Err(msg)
+    }
+}
+
+// ---- T0 Configuration ----
+
+pub struct KernelConfig {
+    pub target: str,
+    pub max_payload_bytes: u64,
+    pub block_unsafe_html: bool,
+    pub strict_integrity: bool,
+    pub headless: bool,
+    pub audit_cap: u64,
+    pub idem_cap: u64,
+    pub fail_threshold: u32,
+}
+
+// ---- 6-Tier DI Container (T0..T5) ----
+
+pub struct PluggerContainer {
+    // T0: Target & Config
+    pub config: KernelConfig,
+    // T1: Clock & Readiness
+    pub booted_ns: u64,
+    pub ready: bool,
+    // T2: Lockfile & Integrity
+    pub has_lock: bool,
+    pub lock: PluggerLock,
+    pub base_dir: str,
+    // T3: Guards, Redactors & Content-Based Router
+    pub guard: GuardChain,
+    pub redactor: RedactorChain,
+    pub router: ContractRouter,
+    // T4: EventBus, DLQ, Audit Wire Tap, Idempotency & Resilience Decorators
+    pub audit: RingAuditTap,
+    pub dlq: VecDeadLetterSink,
+    pub bus: ShellEventBus,
+    pub idem: IdempotentReceiver,
+    pub metrics: MetricsDecorator,
+    pub breaker: CircuitBreakerDecorator,
+}
+
+pub fn PluggerContainer.empty() -> PluggerContainer {
+    PluggerContainer {
+        config: KernelConfig {
+            target: "",
+            max_payload_bytes: 0u64,
+            block_unsafe_html: true,
+            strict_integrity: false,
+            headless: true,
+            audit_cap: 16u64,
+            idem_cap: 16u64,
+            fail_threshold: 3u32,
+        },
+        booted_ns: 0u64,
+        ready: false,
+        has_lock: false,
+        lock: PluggerLock { schema_version: 0u32, bindings: Vec.new() },
+        base_dir: ".",
+        guard: GuardChain.strict(0u64),
+        redactor: RedactorChain.default(),
+        router: ContractRouter.new(),
+        audit: RingAuditTap.new(16u64),
+        dlq: VecDeadLetterSink.new(),
+        bus: ShellEventBus.new(),
+        idem: IdempotentReceiver.new(16u64),
+        metrics: MetricsDecorator.new(),
+        breaker: CircuitBreakerDecorator.new(3u32, 30000000000u64),
+    }
+}
+
+// ---- GoF Fail-Closed Fluent Builder ----
+
+pub struct PluggerKernelBuilder {
+    pub target: str,
+    pub max_payload_bytes: u64,
+    pub block_unsafe_html: bool,
+    pub strict_integrity: bool,
+    pub headless: bool,
+    pub audit_cap: u64,
+    pub idem_cap: u64,
+    pub fail_threshold: u32,
+    pub has_lock: bool,
+    pub lock: PluggerLock,
+    pub base_dir: str,
+}
+
+pub fn PluggerKernelBuilder.new() -> PluggerKernelBuilder {
+    PluggerKernelBuilder {
+        target: "macos-arm64",
+        max_payload_bytes: 65536u64,
+        block_unsafe_html: true,
+        strict_integrity: false,
+        headless: true,
+        audit_cap: 128u64,
+        idem_cap: 128u64,
+        fail_threshold: 5u32,
+        has_lock: false,
+        lock: PluggerLock { schema_version: 1u32, bindings: Vec.new() },
+        base_dir: ".",
+    }
+}
+
+impl PluggerKernelBuilder {
+    pub fn with_target(mut self, target: str) {
+        self.target = target
+    }
+
+    pub fn with_max_payload(mut self, bytes: u64) {
+        self.max_payload_bytes = bytes
+    }
+
+    pub fn with_block_unsafe_html(mut self, yes: bool) {
+        self.block_unsafe_html = yes
+    }
+
+    pub fn with_strict_integrity(mut self, yes: bool) {
+        self.strict_integrity = yes
+    }
+
+    pub fn with_headless(mut self, yes: bool) {
+        self.headless = yes
+    }
+
+    pub fn with_fail_threshold(mut self, n: u32) {
+        self.fail_threshold = n
+    }
+
+    pub fn with_lockfile(mut self, lock: PluggerLock, base_dir: str) {
+        self.has_lock = true
+        self.lock = lock
+        self.base_dir = base_dir
+    }
+
+    pub fn build(self) -> Result<PluggerContainer, str> {
+        if self.target.len() == 0u64 {
+            return Result<PluggerContainer, str>.Err("builder: target cannot be empty")
+        }
+        if self.max_payload_bytes == 0u64 {
+            return Result<PluggerContainer, str>.Err("builder: max_payload_bytes must be > 0")
+        }
+        if self.strict_integrity {
+            if !self.has_lock {
+                return Result<PluggerContainer, str>.Err("builder: strict_integrity requires a lockfile")
+            }
+            match resolve_binding(self.lock, self.target) {
+                .Ok(b) => {
+                    if !verify_binding_sha256(b, self.base_dir) {
+                        return Result<PluggerContainer, str>.Err("builder: lockfile SHA-256 verification failed")
+                    }
+                },
+                .Err(e) => { return Result<PluggerContainer, str>.Err(e) },
+            }
+        }
+        let router: ContractRouter = ContractRouter.new()
+        router.register(SHELL_CONTRACT_ID, "shell")
+        let guard: GuardChain = GuardChain {
+            max_payload_bytes: self.max_payload_bytes,
+            block_unsafe_html: self.block_unsafe_html,
+        }
+        Result<PluggerContainer, str>.Ok(PluggerContainer {
+            config: KernelConfig {
+                target: self.target,
+                max_payload_bytes: self.max_payload_bytes,
+                block_unsafe_html: self.block_unsafe_html,
+                strict_integrity: self.strict_integrity,
+                headless: self.headless,
+                audit_cap: self.audit_cap,
+                idem_cap: self.idem_cap,
+                fail_threshold: self.fail_threshold,
+            },
+            booted_ns: std.perf.now_ns(),
+            ready: true,
+            has_lock: self.has_lock,
+            lock: self.lock,
+            base_dir: self.base_dir,
+            guard: guard,
+            redactor: RedactorChain.default(),
+            router: router,
+            audit: RingAuditTap.new(self.audit_cap),
+            dlq: VecDeadLetterSink.new(),
+            bus: ShellEventBus.new(),
+            idem: IdempotentReceiver.new(self.idem_cap),
+            metrics: MetricsDecorator.new(),
+            breaker: CircuitBreakerDecorator.new(self.fail_threshold, 30000000000u64),
+        })
+    }
+}
+
+// ---- T5 Generic Monomorphized Kernel Dispatch ----
+
+pub fn kernel_dispatch<S: ShellProvider>(mut k: PluggerContainer, mut s: S, cmd: ShellCommand) -> Result<PluggerEnvelope, str> {
+    let t0: u64 = std.perf.now_ns()
+    let env: PluggerEnvelope = wrap_envelope(CorrelationId.mint(), cmd, t0)
+    match k.router.route(env) {
+        .Ok(_) => {},
+        .Err(e) => {
+            k.dlq.push_dlq(e, env)
+            k.metrics.record(false, std.perf.now_ns().wrapping_sub(t0))
+            return Result<PluggerEnvelope, str>.Err(e)
+        },
+    }
+    if !k.breaker.allow(t0) {
+        let e: str = "kernel: circuit breaker open"
+        k.dlq.push_dlq(e, env)
+        k.metrics.record(false, std.perf.now_ns().wrapping_sub(t0))
+        return Result<PluggerEnvelope, str>.Err(e)
+    }
+    let res: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+        mut s, k.guard, k.redactor, mut k.audit, mut k.dlq, mut k.idem, mut k.bus, env, cmd
+    )
+    let dt: u64 = std.perf.now_ns().wrapping_sub(t0)
+    match res {
+        .Ok(_) => {
+            k.breaker.record_ok()
+            k.metrics.record(true, dt)
+        },
+        .Err(_) => {
+            k.breaker.record_err(t0)
+            k.metrics.record(false, dt)
+        },
+    }
+    res
+}

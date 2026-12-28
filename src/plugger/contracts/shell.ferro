@@ -1,0 +1,120 @@
+// Ferro Plugger — @ferro/shell@1 SPI Contract & Compile-Time Abstract Factory.
+// Target providers implement `pub struct PlatformShell`, `impl ShellProvider for PlatformShell`,
+// and `pub fn platform_create_shell() -> PlatformShell` (zero vtables, zero dead OS code).
+namespace plugger;
+
+pub const SHELL_CONTRACT_ID: str = ("@ferro/shell@1")
+
+pub struct ShellWindowSpec {
+    pub title: str,
+    pub width: u32,
+    pub height: u32,
+    pub initial_html: str,
+    pub headless: bool,
+}
+
+pub enum ShellCommand {
+    Open { spec: ShellWindowSpec },
+    NavigateHtml { html: str },
+    EvalJs { script: str },
+    Close,
+}
+
+pub enum ShellEvent {
+    Ready { backend: str },
+    Loaded { bytes: u64 },
+    IpcMessage { channel: str, body: str },
+    Closed,
+}
+
+pub struct ShellCapabilities {
+    pub target: str,
+    pub backend: str,
+    pub has_webview: bool,
+    pub has_eval_js: bool,
+}
+
+pub trait ShellProvider {
+    fn capabilities(self) -> ShellCapabilities
+    fn open(mut self, spec: ShellWindowSpec) -> Result<ShellEvent, str>
+    fn load_html(mut self, html: str) -> Result<ShellEvent, str>
+    fn eval_js(mut self, script: str) -> Result<str, str>
+    fn run_loop(mut self) -> u8
+    fn close(mut self)
+}
+
+impl CanonicalPayload for ShellCommand {
+    pub fn contract_id(self) -> str {
+        SHELL_CONTRACT_ID
+    }
+
+    pub fn op_name(self) -> str {
+        match self {
+            .Open { .. } => "open",
+            .NavigateHtml { .. } => "navigate_html",
+            .EvalJs { .. } => "eval_js",
+            .Close => "close",
+        }
+    }
+
+    pub fn encode_canonical(self) -> str {
+        match self {
+            .Open { spec } => {
+                let s: str = "open:"
+                s.push(spec.title)
+                s.push(":")
+                s.push_u64(spec.width.to_u64())
+                s.push("x")
+                s.push_u64(spec.height.to_u64())
+                s.push(":")
+                s.push(spec.initial_html)
+                s
+            },
+            .NavigateHtml { html } => html,
+            .EvalJs { script } => script,
+            .Close => "close",
+        }
+    }
+}
+
+pub fn shell_event_to_str(ev: ShellEvent) -> str {
+    match ev {
+        .Ready { backend } => {
+            let s: str = "ready:"
+            s.push(backend)
+            s
+        },
+        .Loaded { bytes } => {
+            let s: str = "loaded:"
+            s.push_u64(bytes)
+            s
+        },
+        .IpcMessage { channel, body } => {
+            let s: str = "ipc:"
+            s.push(channel)
+            s.push(":")
+            s.push(body)
+            s
+        },
+        .Closed => "closed",
+    }
+}
+
+impl CanonicalPayload for ShellEvent {
+    pub fn contract_id(self) -> str {
+        SHELL_CONTRACT_ID
+    }
+
+    pub fn op_name(self) -> str {
+        match self {
+            .Ready { .. } => "ready",
+            .Loaded { .. } => "loaded",
+            .IpcMessage { .. } => "ipc_message",
+            .Closed => "closed",
+        }
+    }
+
+    pub fn encode_canonical(self) -> str {
+        shell_event_to_str(self)
+    }
+}

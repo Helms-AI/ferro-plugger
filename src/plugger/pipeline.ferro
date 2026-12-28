@@ -1,0 +1,458 @@
+// Ferro Plugger — GoF Chain of Responsibility & EIP 9-Stage Pipes-and-Filters Pipeline.
+// Traits: GuardFilter, RedactorFilter, AuditTap (Wire Tap), DeadLetterSink (DLQ).
+// Concrete components: GuardChain, RedactorChain, RingAuditTap, VecDeadLetterSink,
+// ShellEventBus (Pub-Sub), IdempotentReceiver (BLAKE3 dedup).
+namespace plugger;
+
+// ---- Zero-Vtable Pipeline Stage Traits ----
+
+pub trait GuardFilter {
+    fn check_env(self, env: PluggerEnvelope) -> Result<PluggerEnvelope, str>
+}
+
+pub trait RedactorFilter {
+    fn redact(self, env: PluggerEnvelope) -> PluggerEnvelope
+}
+
+pub trait AuditTap {
+    fn record(mut self, stage: str, env: PluggerEnvelope)
+}
+
+pub trait DeadLetterSink {
+    fn push_dlq(mut self, reason: str, env: PluggerEnvelope)
+}
+
+// ---- GoF Chain of Responsibility: Schema -> PayloadSize -> SafeHtml GuardChain ----
+
+pub struct GuardChain {
+    pub max_payload_bytes: u64,
+    pub block_unsafe_html: bool,
+}
+
+pub fn GuardChain.strict(max_payload_bytes: u64) -> GuardChain {
+    GuardChain {
+        max_payload_bytes: max_payload_bytes,
+        block_unsafe_html: true,
+    }
+}
+
+pub fn GuardChain.permissive(max_payload_bytes: u64) -> GuardChain {
+    GuardChain {
+        max_payload_bytes: max_payload_bytes,
+        block_unsafe_html: false,
+    }
+}
+
+priv fn has_unsafe_html_pattern(s: str) -> bool {
+    if s.contains("<script") || s.contains("<SCRIPT") { return true }
+    if s.contains("javascript:") || s.contains("onerror=") { return true }
+    false
+}
+
+impl GuardFilter for GuardChain {
+    pub fn check_env(self, env: PluggerEnvelope) -> Result<PluggerEnvelope, str> {
+        // Link 1: SchemaGuard
+        if env.schema_version != 1u32 {
+            return Result<PluggerEnvelope, str>.Err("guard: unsupported schema_version")
+        }
+        if env.contract_id.len() == 0u64 || env.op.len() == 0u64 {
+            return Result<PluggerEnvelope, str>.Err("guard: empty contract_id or op")
+        }
+        // Link 2: PayloadSizeGuard
+        if env.payload.len() > self.max_payload_bytes {
+            return Result<PluggerEnvelope, str>.Err("guard: payload exceeds max_payload_bytes")
+        }
+        // Link 3: SafeHtmlGuard
+        if self.block_unsafe_html && env.op == "navigate_html" && has_unsafe_html_pattern(env.payload) {
+            return Result<PluggerEnvelope, str>.Err("guard: unsafe html rejected")
+        }
+        Result<PluggerEnvelope, str>.Ok(env)
+    }
+}
+
+// ---- Secret Redactor Chain (Bearer / sk- / ghp_ -> [REDACTED]) ----
+
+pub struct RedactorChain {
+    pub enabled: bool,
+}
+
+pub fn RedactorChain.default() -> RedactorChain {
+    RedactorChain { enabled: true }
+}
+
+priv fn is_secret_char(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8)
+        || b == 95u8 || b == 45u8 || b == 46u8
+}
+
+priv fn match_at(s: str, pos: u64, pat: str) -> bool {
+    let pn: u64 = pat.len()
+    if pos + pn > s.len() { return false }
+    let k: u64 = 0u64
+    while k < pn {
+        if s.byte(pos + k) != pat.byte(k) { return false }
+        k = k + 1u64
+    }
+    true
+}
+
+pub fn redact_secrets_in_str(s: str) -> str {
+    // Fast path: 0 allocations when no secret marker is present
+    if !s.contains("Bearer ") && !s.contains("sk-") && !s.contains("ghp_") {
+        return s
+    }
+    let out: str = ""
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        if match_at(s, i, "Bearer ") {
+            out.push("Bearer [REDACTED]")
+            i = i + 7u64
+            while i < n && is_secret_char(s.byte(i)) { i = i + 1u64 }
+        } else if match_at(s, i, "sk-") {
+            out.push("[REDACTED]")
+            i = i + 3u64
+            while i < n && is_secret_char(s.byte(i)) { i = i + 1u64 }
+        } else if match_at(s, i, "ghp_") {
+            out.push("[REDACTED]")
+            i = i + 4u64
+            while i < n && is_secret_char(s.byte(i)) { i = i + 1u64 }
+        } else {
+            out.push_byte(s.byte(i))
+            i = i + 1u64
+        }
+    }
+    out
+}
+
+impl RedactorFilter for RedactorChain {
+    pub fn redact(self, env: PluggerEnvelope) -> PluggerEnvelope {
+        if !self.enabled { return env }
+        let cleaned: str = redact_secrets_in_str(env.payload)
+        if cleaned == env.payload { return env }
+        PluggerEnvelope {
+            schema_version: env.schema_version,
+            corr: env.corr,
+            kind: env.kind,
+            contract_id: env.contract_id,
+            op: env.op,
+            payload: cleaned,
+            digest_hex: env.digest_hex,
+            ts_ns: env.ts_ns,
+        }
+    }
+}
+
+// ---- EIP Wire Tap: Bounded RingAuditTap ----
+
+pub struct AuditRecord {
+    pub stage: str,
+    pub corr_hex: str,
+    pub contract_id: str,
+    pub op: str,
+    pub ts_ns: u64,
+}
+
+pub struct RingAuditTap {
+    pub records: Vec<AuditRecord>,
+    pub capacity: u64,
+    pub write_pos: u64,
+    pub total_recorded: u64,
+}
+
+pub fn RingAuditTap.new(capacity: u64) -> RingAuditTap {
+    let cap: u64 = if capacity == 0u64 { 16u64 } else { capacity }
+    RingAuditTap {
+        records: Vec.new(),
+        capacity: cap,
+        write_pos: 0u64,
+        total_recorded: 0u64,
+    }
+}
+
+impl RingAuditTap {
+    pub fn len(self) -> u64 {
+        self.records.len()
+    }
+}
+
+impl AuditTap for RingAuditTap {
+    pub fn record(mut self, stage: str, env: PluggerEnvelope) {
+        let rec: AuditRecord = AuditRecord {
+            stage: stage,
+            corr_hex: env.corr.to_hex(),
+            contract_id: env.contract_id,
+            op: env.op,
+            ts_ns: env.ts_ns,
+        }
+        if self.records.len() < self.capacity {
+            self.records.push(rec)
+        } else {
+            self.records[self.write_pos] = rec
+        }
+        self.write_pos = (self.write_pos + 1u64) % self.capacity
+        self.total_recorded = self.total_recorded + 1u64
+    }
+}
+
+// ---- EIP Dead Letter Channel: VecDeadLetterSink ----
+
+pub struct DeadLetterEntry {
+    pub reason: str,
+    pub env: PluggerEnvelope,
+}
+
+pub struct VecDeadLetterSink {
+    pub entries: Vec<DeadLetterEntry>,
+}
+
+pub fn VecDeadLetterSink.new() -> VecDeadLetterSink {
+    VecDeadLetterSink { entries: Vec.new() }
+}
+
+impl VecDeadLetterSink {
+    pub fn len(self) -> u64 {
+        self.entries.len()
+    }
+}
+
+impl DeadLetterSink for VecDeadLetterSink {
+    pub fn push_dlq(mut self, reason: str, env: PluggerEnvelope) {
+        let dl_env: PluggerEnvelope = PluggerEnvelope {
+            schema_version: env.schema_version,
+            corr: env.corr,
+            kind: EnvelopeKind.DeadLetter,
+            contract_id: env.contract_id,
+            op: env.op,
+            payload: env.payload,
+            digest_hex: env.digest_hex,
+            ts_ns: env.ts_ns,
+        }
+        self.entries.push(DeadLetterEntry { reason: reason, env: dl_env })
+    }
+}
+
+// ---- EIP Publish-Subscribe Channel: ShellEventBus ----
+
+pub struct EventRecord {
+    pub corr_hex: str,
+    pub topic: str,
+    pub payload: str,
+    pub ts_ns: u64,
+}
+
+pub struct ShellEventBus {
+    pub events: Vec<EventRecord>,
+    pub max_events: u64,
+    pub write_pos: u64,
+    pub published: u64,
+}
+
+pub fn ShellEventBus.new() -> ShellEventBus {
+    ShellEventBus {
+        events: Vec.new(),
+        max_events: 256u64,
+        write_pos: 0u64,
+        published: 0u64,
+    }
+}
+
+impl ShellEventBus {
+    pub fn publish(mut self, corr_hex: str, topic: str, payload: str, ts_ns: u64) {
+        let ev: EventRecord = EventRecord {
+            corr_hex: corr_hex,
+            topic: topic,
+            payload: payload,
+            ts_ns: ts_ns,
+        }
+        if self.events.len() < self.max_events {
+            self.events.push(ev)
+        } else {
+            self.events[self.write_pos] = ev
+        }
+        self.write_pos = (self.write_pos + 1u64) % self.max_events
+        self.published = self.published + 1u64
+    }
+
+    pub fn count(self) -> u64 {
+        self.published
+    }
+
+    pub fn events_for_corr(self, corr_hex: str) -> Vec<EventRecord> {
+        let out: Vec<EventRecord> = Vec.new()
+        let i: u64 = 0u64
+        while i < self.events.len() {
+            if self.events[i].corr_hex == corr_hex {
+                out.push(self.events[i])
+            }
+            i = i + 1u64
+        }
+        out
+    }
+}
+
+// ---- EIP Idempotent Receiver (BLAKE3 Deduplication Cache) ----
+
+pub struct IdemEntry {
+    pub key_hex: str,
+    pub reply: PluggerEnvelope,
+}
+
+pub struct IdempotentReceiver {
+    pub entries: Vec<IdemEntry>,
+    pub max_entries: u64,
+    pub write_pos: u64,
+    pub hits: u64,
+}
+
+pub fn IdempotentReceiver.new(max_entries: u64) -> IdempotentReceiver {
+    let cap: u64 = if max_entries == 0u64 { 32u64 } else { max_entries }
+    IdempotentReceiver {
+        entries: Vec.new(),
+        max_entries: cap,
+        write_pos: 0u64,
+        hits: 0u64,
+    }
+}
+
+impl IdempotentReceiver {
+    pub fn lookup(mut self, key_hex: str) -> Option<PluggerEnvelope> {
+        let i: u64 = 0u64
+        while i < self.entries.len() {
+            if self.entries[i].key_hex == key_hex {
+                self.hits = self.hits + 1u64
+                return Option<PluggerEnvelope>.Some(self.entries[i].reply)
+            }
+            i = i + 1u64
+        }
+        Option<PluggerEnvelope>.None
+    }
+
+    pub fn store(mut self, key_hex: str, reply: PluggerEnvelope) {
+        let ent: IdemEntry = IdemEntry { key_hex: key_hex, reply: reply }
+        if self.entries.len() < self.max_entries {
+            self.entries.push(ent)
+        } else {
+            self.entries[self.write_pos] = ent
+        }
+        self.write_pos = (self.write_pos + 1u64) % self.max_entries
+    }
+}
+
+priv fn make_idem_key(corr_hex: str, op: str, payload: str) -> str {
+    let k: str = corr_hex.clone()
+    k.push_byte(124u8)
+    k.push(op)
+    k.push_byte(124u8)
+    k.push(payload)
+    blake3_hex(k)
+}
+
+// ---- EIP 9-Stage Monomorphized Pipes-and-Filters Pipeline ----
+
+pub fn run_guarded_pipeline<S: ShellProvider, G: GuardFilter, R: RedactorFilter, A: AuditTap, D: DeadLetterSink>(
+    mut shell: S,
+    guard: G,
+    redactor: R,
+    mut audit: A,
+    mut dlq: D,
+    mut idem: IdempotentReceiver,
+    mut bus: ShellEventBus,
+    env_in: PluggerEnvelope,
+    cmd: ShellCommand,
+) -> Result<PluggerEnvelope, str> {
+    // Stage 1: Schema & RFC 3629 UTF-8 validation
+    if env_in.schema_version != 1u32 || !is_valid_utf8(env_in.payload) {
+        let reason: str = "stage1: invalid schema_version or UTF-8 payload"
+        dlq.push_dlq(reason, env_in)
+        return Result<PluggerEnvelope, str>.Err(reason)
+    }
+
+    // Stage 2: Ensure CorrelationId is minted
+    let corr: CorrelationId = if env_in.corr.is_zero() { CorrelationId.mint() } else { env_in.corr }
+    let corr_hex: str = corr.to_hex()
+    let env: PluggerEnvelope = PluggerEnvelope {
+        schema_version: env_in.schema_version,
+        corr: corr,
+        kind: env_in.kind,
+        contract_id: env_in.contract_id,
+        op: env_in.op,
+        payload: env_in.payload,
+        digest_hex: env_in.digest_hex,
+        ts_ns: env_in.ts_ns,
+    }
+
+    // Stage 3: Pre-audit Wire Tap
+    audit.record("pre", env)
+
+    // Stage 4: Chain of Responsibility GuardFilter (fail -> DLQ)
+    let checked: PluggerEnvelope = match guard.check_env(env) {
+        .Ok(e) => e,
+        .Err(reason) => {
+            dlq.push_dlq(reason, env)
+            return Result<PluggerEnvelope, str>.Err(reason)
+        },
+    }
+
+    // Stage 5: Secret RedactorFilter
+    let clean: PluggerEnvelope = redactor.redact(checked)
+
+    // Stage 6: BLAKE3 Idempotent Receiver dedup
+    let ikey: str = make_idem_key(corr_hex, clean.op, clean.payload)
+    match idem.lookup(ikey) {
+        .Some(cached) => { return Result<PluggerEnvelope, str>.Ok(cached) },
+        .None => {},
+    }
+
+    // Stage 7: Zero-vtable ShellProvider dispatch (using redacted payload!)
+    let reply_payload: str = match cmd {
+        .Open { spec } => {
+            let safe_spec: ShellWindowSpec = ShellWindowSpec {
+                title: spec.title,
+                width: spec.width,
+                height: spec.height,
+                initial_html: redact_secrets_in_str(spec.initial_html),
+                headless: spec.headless,
+            }
+            match shell.open(safe_spec) {
+                .Ok(ev) => shell_event_to_str(ev),
+                .Err(e) => {
+                    dlq.push_dlq(e, clean)
+                    return Result<PluggerEnvelope, str>.Err(e)
+                },
+            }
+        },
+        .NavigateHtml { .. } => {
+            match shell.load_html(clean.payload) {
+                .Ok(ev) => shell_event_to_str(ev),
+                .Err(e) => {
+                    dlq.push_dlq(e, clean)
+                    return Result<PluggerEnvelope, str>.Err(e)
+                },
+            }
+        },
+        .EvalJs { .. } => {
+            match shell.eval_js(clean.payload) {
+                .Ok(out) => out,
+                .Err(e) => {
+                    dlq.push_dlq(e, clean)
+                    return Result<PluggerEnvelope, str>.Err(e)
+                },
+            }
+        },
+        .Close => {
+            shell.close()
+            "closed"
+        },
+    }
+
+    // Stage 8: Reply envelope + FIPS 180-4 SHA-256 seal + idempotency store
+    let now: u64 = std.perf.now_ns()
+    let reply: PluggerEnvelope = seal_reply_envelope_with(corr, corr_hex, clean.contract_id, clean.op, reply_payload, now)
+    idem.store(ikey, reply)
+
+    // Stage 9: Post-audit Wire Tap + Pub-Sub EventBus publish
+    audit.record("post", reply)
+    bus.publish(corr_hex, clean.op, reply_payload, now)
+    Result<PluggerEnvelope, str>.Ok(reply)
+}

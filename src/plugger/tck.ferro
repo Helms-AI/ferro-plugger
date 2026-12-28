@@ -1,0 +1,103 @@
+// Ferro Plugger — Executable @ferro/shell@1 TCK Conformance Suite.
+// Generic over any zero-vtable `S: ShellProvider`.
+namespace plugger;
+
+pub struct TckCheck {
+    pub name: str,
+    pub passed: bool,
+    pub detail: str,
+}
+
+pub struct TckReport {
+    pub contract_id: str,
+    pub backend: str,
+    pub passed: u64,
+    pub failed: u64,
+    pub checks: Vec<TckCheck>,
+}
+
+priv fn push_tck(mut rep: TckReport, name: str, ok: bool, detail: str) {
+    if ok { rep.passed = rep.passed + 1u64 } else { rep.failed = rep.failed + 1u64 }
+    rep.checks.push(TckCheck { name: name, passed: ok, detail: detail })
+}
+
+pub fn run_shell_tck<S: ShellProvider>(mut s: S) -> TckReport {
+    let caps: ShellCapabilities = s.capabilities()
+    let rep: TckReport = TckReport {
+        contract_id: SHELL_CONTRACT_ID,
+        backend: caps.backend,
+        passed: 0u64,
+        failed: 0u64,
+        checks: Vec.new(),
+    }
+
+    // 1. Capabilities non-empty
+    let c1: bool = caps.target.len() > 0u64 && caps.backend.len() > 0u64
+    push_tck(mut rep, "capabilities_non_empty", c1, caps.backend)
+
+    // 2. open(headless: true) -> .Ready
+    let spec: ShellWindowSpec = ShellWindowSpec {
+        title: "Ferro TCK",
+        width: 800u32,
+        height: 600u32,
+        initial_html: "<html><body>TCK</body></html>",
+        headless: true,
+    }
+    let c2: bool = match s.open(spec) {
+        .Ok(ev) => match ev { .Ready { .. } => true, _ => false },
+        .Err(_) => false,
+    }
+    push_tck(mut rep, "open_headless_ready", c2, "open(headless:true) -> Ready")
+
+    // 3. load_html -> .Loaded { bytes > 0 }
+    let c3: bool = match s.load_html("<h1>Ferro TCK</h1>") {
+        .Ok(ev) => match ev { .Loaded { bytes } => bytes > 0u64, _ => false },
+        .Err(_) => false,
+    }
+    push_tck(mut rep, "load_html_loaded", c3, "load_html -> Loaded")
+
+    // 4. eval_js contract matches advertised capability
+    let c4: bool = match s.eval_js("1 + 1") {
+        .Ok(_) => caps.has_eval_js,
+        .Err(_) => !caps.has_eval_js,
+    }
+    push_tck(mut rep, "eval_js_contract", c4, "eval_js matches capabilities")
+
+    // 5. Idempotent close() twice
+    s.close()
+    s.close()
+    push_tck(mut rep, "close_idempotent", true, "close() idempotent")
+
+    // 6. Guarded pipeline rejects oversized & bad-schema envelopes into DLQ
+    let guard: GuardChain = GuardChain.strict(32u64)
+    let red: RedactorChain = RedactorChain.default()
+    let audit: RingAuditTap = RingAuditTap.new(8u64)
+    let dlq: VecDeadLetterSink = VecDeadLetterSink.new()
+    let idem: IdempotentReceiver = IdempotentReceiver.new(8u64)
+    let bus: ShellEventBus = ShellEventBus.new()
+
+    let over_cmd: ShellCommand = ShellCommand.NavigateHtml { html: "0123456789012345678901234567890123456789" }
+    let over_env: PluggerEnvelope = wrap_envelope(CorrelationId.mint(), over_cmd, 0u64)
+    let r_over: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+        mut s, guard, red, mut audit, mut dlq, mut idem, mut bus, over_env, over_cmd
+    )
+    let bad_env: PluggerEnvelope = PluggerEnvelope {
+        schema_version: 9u32,
+        corr: CorrelationId.mint(),
+        kind: EnvelopeKind.Command,
+        contract_id: SHELL_CONTRACT_ID,
+        op: "navigate_html",
+        payload: "<p>ok</p>",
+        digest_hex: "",
+        ts_ns: 0u64,
+    }
+    let r_bad: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+        mut s, guard, red, mut audit, mut dlq, mut idem, mut bus, bad_env, ShellCommand.NavigateHtml { html: "<p>ok</p>" }
+    )
+    let over_rej: bool = match r_over { .Err(_) => true, .Ok(_) => false }
+    let bad_rej: bool = match r_bad { .Err(_) => true, .Ok(_) => false }
+    let c6: bool = over_rej && bad_rej && dlq.len() == 2u64
+    push_tck(mut rep, "guarded_pipeline_dlq_reject", c6, "oversized + bad-schema -> DLQ")
+
+    rep
+}

@@ -1,0 +1,235 @@
+// Ferro Plugger — Zero-Vtable GoF Decorators: Tracing, Metrics, CircuitBreaker & BLAKE3 Memoize.
+namespace plugger;
+
+// ---- TracingDecorator ----
+
+pub struct TraceSpan {
+    pub op: str,
+    pub start_ns: u64,
+    pub duration_ns: u64,
+    pub ok: bool,
+}
+
+pub struct TracingDecorator {
+    pub enabled: bool,
+    pub spans: Vec<TraceSpan>,
+}
+
+pub fn TracingDecorator.new(enabled: bool) -> TracingDecorator {
+    TracingDecorator { enabled: enabled, spans: Vec.new() }
+}
+
+pub fn trace_open<S: ShellProvider>(mut tr: TracingDecorator, mut s: S, spec: ShellWindowSpec) -> Result<ShellEvent, str> {
+    let t0: u64 = std.perf.now_ns()
+    let res: Result<ShellEvent, str> = s.open(spec)
+    if tr.enabled {
+        let ok: bool = match res { .Ok(_) => true, .Err(_) => false }
+        tr.spans.push(TraceSpan { op: "open", start_ns: t0, duration_ns: std.perf.now_ns().wrapping_sub(t0), ok: ok })
+    }
+    res
+}
+
+pub fn trace_load_html<S: ShellProvider>(mut tr: TracingDecorator, mut s: S, html: str) -> Result<ShellEvent, str> {
+    let t0: u64 = std.perf.now_ns()
+    let res: Result<ShellEvent, str> = s.load_html(html)
+    if tr.enabled {
+        let ok: bool = match res { .Ok(_) => true, .Err(_) => false }
+        tr.spans.push(TraceSpan { op: "load_html", start_ns: t0, duration_ns: std.perf.now_ns().wrapping_sub(t0), ok: ok })
+    }
+    res
+}
+
+pub fn trace_eval_js<S: ShellProvider>(mut tr: TracingDecorator, mut s: S, script: str) -> Result<str, str> {
+    let t0: u64 = std.perf.now_ns()
+    let res: Result<str, str> = s.eval_js(script)
+    if tr.enabled {
+        let ok: bool = match res { .Ok(_) => true, .Err(_) => false }
+        tr.spans.push(TraceSpan { op: "eval_js", start_ns: t0, duration_ns: std.perf.now_ns().wrapping_sub(t0), ok: ok })
+    }
+    res
+}
+
+// ---- MetricsDecorator ----
+
+pub struct MetricsDecorator {
+    pub calls: u64,
+    pub ok_count: u64,
+    pub err_count: u64,
+    pub total_ns: u64,
+}
+
+pub fn MetricsDecorator.new() -> MetricsDecorator {
+    MetricsDecorator { calls: 0u64, ok_count: 0u64, err_count: 0u64, total_ns: 0u64 }
+}
+
+impl MetricsDecorator {
+    pub fn record(mut self, ok: bool, dt_ns: u64) {
+        self.calls = self.calls + 1u64
+        if ok { self.ok_count = self.ok_count + 1u64 } else { self.err_count = self.err_count + 1u64 }
+        self.total_ns = self.total_ns.wrapping_add(dt_ns)
+    }
+
+    pub fn avg_ns(self) -> u64 {
+        if self.calls == 0u64 { 0u64 } else { self.total_ns / self.calls }
+    }
+}
+
+pub fn metrics_open<S: ShellProvider>(mut mt: MetricsDecorator, mut s: S, spec: ShellWindowSpec) -> Result<ShellEvent, str> {
+    let t0: u64 = std.perf.now_ns()
+    let res: Result<ShellEvent, str> = s.open(spec)
+    let ok: bool = match res { .Ok(_) => true, .Err(_) => false }
+    mt.record(ok, std.perf.now_ns().wrapping_sub(t0))
+    res
+}
+
+pub fn metrics_load_html<S: ShellProvider>(mut mt: MetricsDecorator, mut s: S, html: str) -> Result<ShellEvent, str> {
+    let t0: u64 = std.perf.now_ns()
+    let res: Result<ShellEvent, str> = s.load_html(html)
+    let ok: bool = match res { .Ok(_) => true, .Err(_) => false }
+    mt.record(ok, std.perf.now_ns().wrapping_sub(t0))
+    res
+}
+
+pub fn metrics_eval_js<S: ShellProvider>(mut mt: MetricsDecorator, mut s: S, script: str) -> Result<str, str> {
+    let t0: u64 = std.perf.now_ns()
+    let res: Result<str, str> = s.eval_js(script)
+    let ok: bool = match res { .Ok(_) => true, .Err(_) => false }
+    mt.record(ok, std.perf.now_ns().wrapping_sub(t0))
+    res
+}
+
+// ---- CircuitBreakerDecorator ----
+
+pub enum BreakerState {
+    Closed,
+    Open,
+    HalfOpen,
+}
+
+pub struct CircuitBreakerDecorator {
+    pub state: BreakerState,
+    pub fail_count: u32,
+    pub fail_threshold: u32,
+    pub open_until_ns: u64,
+    pub cooldown_ns: u64,
+}
+
+pub fn CircuitBreakerDecorator.new(fail_threshold: u32, cooldown_ns: u64) -> CircuitBreakerDecorator {
+    let thr: u32 = if fail_threshold == 0u32 { 3u32 } else { fail_threshold }
+    CircuitBreakerDecorator {
+        state: BreakerState.Closed,
+        fail_count: 0u32,
+        fail_threshold: thr,
+        open_until_ns: 0u64,
+        cooldown_ns: cooldown_ns,
+    }
+}
+
+impl CircuitBreakerDecorator {
+    pub fn allow(mut self, now_ns: u64) -> bool {
+        match self.state {
+            .Closed => true,
+            .HalfOpen => true,
+            .Open => {
+                if now_ns >= self.open_until_ns {
+                    self.state = BreakerState.HalfOpen
+                    true
+                } else {
+                    false
+                }
+            },
+        }
+    }
+
+    pub fn record_ok(mut self) {
+        self.fail_count = 0u32
+        self.state = BreakerState.Closed
+    }
+
+    pub fn record_err(mut self, now_ns: u64) {
+        self.fail_count = self.fail_count + 1u32
+        if self.fail_count >= self.fail_threshold {
+            self.state = BreakerState.Open
+            self.open_until_ns = now_ns.wrapping_add(self.cooldown_ns)
+        }
+    }
+}
+
+pub fn breaker_load_html<S: ShellProvider>(mut cb: CircuitBreakerDecorator, mut s: S, html: str) -> Result<ShellEvent, str> {
+    let now: u64 = std.perf.now_ns()
+    if !cb.allow(now) {
+        return Result<ShellEvent, str>.Err("circuit breaker open")
+    }
+    let res: Result<ShellEvent, str> = s.load_html(html)
+    match res {
+        .Ok(_) => cb.record_ok(),
+        .Err(_) => cb.record_err(now),
+    }
+    res
+}
+
+pub fn breaker_eval_js<S: ShellProvider>(mut cb: CircuitBreakerDecorator, mut s: S, script: str) -> Result<str, str> {
+    let now: u64 = std.perf.now_ns()
+    if !cb.allow(now) {
+        return Result<str, str>.Err("circuit breaker open")
+    }
+    let res: Result<str, str> = s.eval_js(script)
+    match res {
+        .Ok(_) => cb.record_ok(),
+        .Err(_) => cb.record_err(now),
+    }
+    res
+}
+
+// ---- MemoizeDecorator (BLAKE3 Content-Addressed Cache) ----
+
+pub struct MemoEntry {
+    pub key_hex: str,
+    pub value: str,
+}
+
+pub struct MemoizeDecorator {
+    pub entries: Vec<MemoEntry>,
+    pub max_entries: u64,
+    pub write_pos: u64,
+    pub hits: u64,
+    pub misses: u64,
+}
+
+pub fn MemoizeDecorator.new(max_entries: u64) -> MemoizeDecorator {
+    let cap: u64 = if max_entries == 0u64 { 32u64 } else { max_entries }
+    MemoizeDecorator {
+        entries: Vec.new(),
+        max_entries: cap,
+        write_pos: 0u64,
+        hits: 0u64,
+        misses: 0u64,
+    }
+}
+
+pub fn memo_eval_js<S: ShellProvider>(mut mm: MemoizeDecorator, mut s: S, script: str) -> Result<str, str> {
+    let key: str = blake3_hex(script)
+    let i: u64 = 0u64
+    while i < mm.entries.len() {
+        if mm.entries[i].key_hex == key {
+            mm.hits = mm.hits + 1u64
+            return Result<str, str>.Ok(mm.entries[i].value)
+        }
+        i = i + 1u64
+    }
+    mm.misses = mm.misses + 1u64
+    let res: Result<str, str> = s.eval_js(script)
+    match res {
+        .Ok(val) => {
+            let ent: MemoEntry = MemoEntry { key_hex: key, value: val }
+            if mm.entries.len() < mm.max_entries {
+                mm.entries.push(ent)
+            } else {
+                mm.entries[mm.write_pos] = ent
+            }
+            mm.write_pos = (mm.write_pos + 1u64) % mm.max_entries
+            Result<str, str>.Ok(val)
+        },
+        .Err(e) => Result<str, str>.Err(e),
+    }
+}
