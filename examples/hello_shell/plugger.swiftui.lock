@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "targets": {
+    "macos-arm64": {
+      "provider_id": "shell-macos-swiftui",
+      "contract_id": "@ferro/shell@1",
+      "version": "1.0.0",
+      "sources": ["../../src/plugger/model.ferro", "../../src/plugger/lockfile.ferro", "../../src/plugger/contracts/shell.ferro", "../../src/plugger/pipeline.ferro", "../../src/plugger/decorators.ferro", "../../src/plugger/container.ferro", "../../src/plugger/tck.ferro", "../../providers/shell_macos_swiftui/provider.ferro"],
+      "link_flags": [],
+      "sha256": "7f6f63c48b03e25c864239dfdb7282c2cfe82019c5309a48ee74cc3fea129bc6"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Ferro Plugger — Agent Guide
 
-Pure-Ferro, zero-C, zero-vtable compile-time DI microkernel (`src/plugger/`), 5 swappable `@ferro/shell@1` providers (`providers/`), OS-agnostic starter app (`examples/hello_shell/`), and `ferro-architect` governance CLI + stdio MCP server (`src/architect/`).
+Pure-Ferro, zero-C, zero-vtable compile-time DI microkernel (`src/plugger/`), 6 swappable `@ferro/shell@1` providers (`providers/`), native macOS SwiftUI host template (`templates/macos-swiftui/`), OS-agnostic starter app (`examples/hello_shell/`), and `ferro-architect` governance CLI + stdio MCP server (`src/architect/`).
 
 ## Read First
 - Runbook & MCP tools: [skills/ferro-plugger/SKILL.md](skills/ferro-plugger/SKILL.md)

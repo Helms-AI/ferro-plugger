@@ -27,6 +27,9 @@ pub fn lookup_provider_catalog(name: str) -> ProviderCatalogEntry {
     if name == "shell_web_wasm32" || name == "shell-web-wasm32" {
         return ProviderCatalogEntry { found: true, provider_id: "shell-web-wasm32", rel_source: "../../providers/shell_web_wasm32/provider.ferro", link_flags: flags }
     }
+    if name == "shell_macos_swiftui" || name == "shell-macos-swiftui" {
+        return ProviderCatalogEntry { found: true, provider_id: "shell-macos-swiftui", rel_source: "../../providers/shell_macos_swiftui/provider.ferro", link_flags: flags }
+    }
     if name == "shell_tui" || name == "shell-tui" {
         return ProviderCatalogEntry { found: true, provider_id: "shell-tui", rel_source: "../../providers/shell_tui/provider.ferro", link_flags: flags }
     }
@@ -104,7 +107,8 @@ priv fn write_receipt_memento(root: str, m: ReceiptMemento) -> bool {
 }
 
 priv fn read_receipt_memento(root: str, receipt_id: str) -> Result<ReceiptMemento, str> {
-    if !arch_is_safe_arg(receipt_id) || receipt_id.len() == 0u64 {
+    if !arch_is_safe_arg(receipt_id) || receipt_id.len() == 0u64
+        || receipt_id.contains("/") || receipt_id.contains("..") {
         return Result<ReceiptMemento, str>.Err("invalid receipt_id")
     }
     let rpath: str = arch_path_join(arch_path_join(arch_path_join(root, ".ferro-plugger"), "receipts"), "${receipt_id}.json")
@@ -128,9 +132,9 @@ priv fn read_receipt_memento(root: str, receipt_id: str) -> Result<ReceiptMement
 
 pub fn cmd_design(json_mode: bool) -> u8 {
     if json_mode {
-        std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":true,\"architecture\":\"compile-time-di-microkernel\",\"contract_id\":\"@ferro/shell@1\",\"tiers\":[\"T0:Config\",\"T1:Clock+Crypto\",\"T2:Lockfile+SHA256\",\"T3:Guards+Redactors+Router\",\"T4:EventBus+DLQ+Audit+Idempotency\",\"T5:MonomorphizedProvider\"],\"providers\":[\"shell_macos_wkwebview\",\"shell_linux_webkitgtk\",\"shell_windows_webview2\",\"shell_web_wasm32\",\"shell_tui\"]}\n")
+        std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":true,\"architecture\":\"compile-time-di-microkernel\",\"contract_id\":\"@ferro/shell@1\",\"tiers\":[\"T0:Config\",\"T1:Clock+Crypto\",\"T2:Lockfile+SHA256\",\"T3:Guards+Redactors+Router\",\"T4:EventBus+DLQ+Audit+Idempotency\",\"T5:MonomorphizedProvider\"],\"providers\":[\"shell_macos_wkwebview\",\"shell_macos_swiftui\",\"shell_linux_webkitgtk\",\"shell_windows_webview2\",\"shell_web_wasm32\",\"shell_tui\"]}\n")
     } else {
-        std.sys.Stdio.write_out("ferro-plugger design: 6-tier zero-vtable DI microkernel (@ferro/shell@1) with 5 compile-time providers\n")
+        std.sys.Stdio.write_out("ferro-plugger design: 6-tier zero-vtable DI microkernel (@ferro/shell@1) with 6 compile-time providers\n")
     }
     0u8
 }

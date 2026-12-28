@@ -1,0 +1,121 @@
+// Ferro Plugger — Swift / SwiftUI Native Host Bridge & Package Build TDD Suite.
+namespace plugger.tests;
+
+priv fn sw_resolve_ferro_bin() -> str {
+    let b: str = std.sys.Env.var("FERRO_BIN")
+    if b.len() > 0u64 { return b }
+    if std.sys.Fs.exists("/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro") {
+        return "/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro"
+    }
+    "ferro"
+}
+
+priv fn sw_file_size(path: str) -> u64 {
+    let out: str = std.sys.Process.capture_sh("stat -f%z '${path}' 2>/dev/null || stat -c%s '${path}' 2>/dev/null").trim()
+    if out.len() == 0u64 { return 0u64 }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < out.len() {
+        let b: u8 = out.byte(i)
+        if b < 48u8 || b > 57u8 { break }
+        acc = acc * 10u64 + (b - 48u8).to_u64()
+        i = i + 1u64
+    }
+    acc
+}
+
+test "pe_01_swiftui_provider_build_tck_ndjson_bridge_and_zero_bleed" {
+    assert std.sys.Fs.exists("providers/shell_macos_swiftui/provider.ferro")
+    assert std.sys.Fs.exists("examples/hello_shell/plugger.swiftui.lock")
+
+    // 1. Lockfile parses & verifies SHA-256 cleanly
+    let ltxt: str = std.sys.Fs.read_str("examples/hello_shell/plugger.swiftui.lock")
+    let lock: PluggerLock = match parse_lockfile(ltxt) {
+        .Ok(l) => l,
+        .Err(_) => PluggerLock { schema_version: 0u32, bindings: Vec.new() },
+    }
+    assert lock.schema_version == 1u32
+    let bind: ProviderBinding = match resolve_binding(lock, "macos-arm64") {
+        .Ok(b) => b,
+        .Err(_) => ProviderBinding {
+            target: "",
+            provider_id: "",
+            contract_id: "",
+            version: SemVer { major: 0u32, minor: 0u32, patch: 0u32 },
+            sources: Vec.new(),
+            link_flags: Vec.new(),
+            sha256_hex: "",
+        },
+    }
+    assert bind.provider_id == "shell-macos-swiftui"
+    assert bind.link_flags.len() == 0u64
+    assert verify_binding_sha256(bind, "examples/hello_shell")
+
+    // 2. Compile SAME examples/hello_shell/main.ferro with plugger.swiftui.lock (<= 80 KB, 0 cross-OS bleed)
+    let fbin: str = sw_resolve_ferro_bin()
+    let out_bin: str = "/tmp/fp_pe01_swiftui"
+    let out_ll: str = "/tmp/fp_pe01_swiftui.ll"
+    let _ = std.sys.Process.exec_sh("rm -f '${out_bin}' '${out_ll}'")
+    let brc: i32 = std.sys.Process.exec_sh("'${fbin}' build --plugger examples/hello_shell/plugger.swiftui.lock examples/hello_shell/main.ferro --emit-llvm '${out_ll}' -o '${out_bin}' >/dev/null 2>&1")
+    assert brc == 0i32
+
+    let sz: u64 = sw_file_size(out_bin)
+    let ir: str = std.sys.Fs.read_str(out_ll)
+    std.sys.Stdio.write_out("pe_01 swiftui_provider size_bytes=${sz} (gate <= 81920)\n")
+    assert sz > 0u64 && sz <= 81920u64
+    assert !ir.contains("objc_msgSend")
+    assert !ir.contains("webkit_web_view_new")
+    assert !ir.contains("CreateWindowExA")
+    assert !ir.contains("dom_open")
+
+    // 3. Headless TCK 6/6 PASS
+    let tck_out: str = std.sys.Process.capture_sh("'${out_bin}' --headless --tck --json")
+    assert tck_out.contains("\"schema_version\":1")
+    assert tck_out.contains("\"backend\":\"macos-swiftui\"")
+    assert tck_out.contains("\"pipeline_ok\":true")
+    assert tck_out.contains("\"tck_passed\":6")
+    assert tck_out.contains("\"tck_failed\":0")
+
+    // 4. Interactive stdio NDJSON bridge protocol verified strictly via Node JSON.parse!
+    let in_p: str = "/tmp/fp_pe01_in.ndjson"
+    let out_p: str = "/tmp/fp_pe01_out.ndjson"
+    let cmds: str = "{\"op\":\"tck\"}\n{\"op\":\"html\",\"html\":\"<h1>SwiftUI Live</h1>\"}\n{\"op\":\"eval_js\",\"script\":\"document.title\"}\n{\"op\":\"close\"}\n"
+    assert std.sys.Fs.write_str(in_p, cmds)
+    let irc: i32 = std.sys.Process.exec_sh("'${out_bin}' < '${in_p}' > '${out_p}'")
+    assert irc == 0i32
+
+    let vrc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const frames=fs.readFileSync('${out_p}','utf8').trim().split('\\n').map(l=>JSON.parse(l)); const hasOpen=frames.some(f=>f.kind==='open' && f.title==='Ferro Plugger Shell'); const hasTck=frames.some(f=>f.kind==='tck' && f.ok===true && f.tck_passed===6 && f.tck_failed===0); const hasNav=frames.some(f=>f.kind==='navigate' && f.html==='<h1>SwiftUI Live</h1>'); const hasJs=frames.some(f=>f.kind==='eval_js' && f.script==='document.title'); const hasClose=frames.some(f=>f.kind==='closed' && f.ok===true); if(!(hasOpen&&hasTck&&hasNav&&hasJs&&hasClose)) { console.error(frames); process.exit(1); }\"")
+    let _ = std.sys.Process.exec_sh("rm -f '${out_bin}' '${out_ll}' '${in_p}' '${out_p}'")
+    assert vrc == 0i32
+}
+
+test "pe_02_swiftpm_macos_swiftui_template_builds_and_architect_switch_works" {
+    assert std.sys.Fs.exists("templates/macos-swiftui/Package.swift")
+    assert std.sys.Fs.exists("templates/macos-swiftui/Sources/FerroPluggerSwiftUI/FerroPluggerApp.swift")
+
+    // 1. Swift 6 SwiftPM build succeeds cleanly (rc=0)
+    let sb_rc: i32 = std.sys.Process.exec_sh("swift build --package-path templates/macos-swiftui >/dev/null 2>&1")
+    assert sb_rc == 0i32
+
+    // 2. ferro-architect switch supports shell_macos_swiftui + rollback restores byte-exact lockfile
+    let abin: str = "target/release/ferro-architect"
+    assert std.sys.Fs.exists(abin)
+    let tmp_ws: str = "/tmp/fp_pe02_sw"
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp_ws}' && mkdir -p '${tmp_ws}/examples/hello_shell'")
+    let _ = std.sys.Process.exec_sh("cp -R src providers '${tmp_ws}/' && cp examples/hello_shell/main.ferro examples/hello_shell/plugger.lock '${tmp_ws}/examples/hello_shell/'")
+    let lp: str = "${tmp_ws}/examples/hello_shell/plugger.lock"
+    let orig: str = std.sys.Fs.read_str(lp)
+    let sw_out: str = std.sys.Process.capture_sh("'${abin}' switch --root '${tmp_ws}' --lock '${lp}' --target macos-arm64 --provider shell_macos_swiftui --json")
+    assert sw_out.contains("\"ok\":true")
+    assert sw_out.contains("\"to_provider\":\"shell-macos-swiftui\"")
+    assert std.sys.Fs.read_str(lp).contains("shell_macos_swiftui/provider.ferro")
+
+    let ri0: u64 = sw_out.find("\"receipt_id\":\"") + 14u64
+    let ri1: u64 = ri0
+    while ri1 < sw_out.len() && sw_out.byte(ri1) != 34u8 { ri1 = ri1 + 1u64 }
+    let rid: str = plug_str_slice(sw_out, ri0, ri1)
+    let rb: str = std.sys.Process.capture_sh("'${abin}' rollback '${rid}' --root '${tmp_ws}' --json")
+    assert rb.contains("\"ok\":true")
+    assert std.sys.Fs.read_str(lp) == orig
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp_ws}'")
+}

@@ -35,9 +35,12 @@ target/release/ferro-architect plan --target macos-arm64 --provider shell_tui --
 target/release/ferro-architect switch --target macos-arm64 --provider shell_tui --json
 target/release/ferro-architect rollback <receipt_id> --json
 
-# 5. Build & run live OS-agnostic starter app (macOS WKWebView vs pure-Ferro TUI)
+# 5. Build & run live OS-agnostic starter app (macOS WKWebView, SwiftUI bridge, or pure-Ferro TUI)
 ferro build --plugger examples/hello_shell/plugger.lock examples/hello_shell/main.ferro -o /tmp/hello_mac
 /tmp/hello_mac --headless --tck --json
+
+ferro build --plugger examples/hello_shell/plugger.swiftui.lock examples/hello_shell/main.ferro -o target/release/hello_shell_swiftui
+swift run --package-path templates/macos-swiftui
 
 ferro build --plugger examples/hello_shell/plugger.tui.lock examples/hello_shell/main.ferro -o /tmp/hello_tui
 printf ':tck\n:html <h1>Hello</h1>\n:q\n' | /tmp/hello_tui

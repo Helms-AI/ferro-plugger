@@ -69,7 +69,7 @@ pub fn arch_list_repo_files(root: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     if !arch_is_safe_arg(root) { return out }
     let raw: str = std.sys.Process.capture_sh(
-        "find '${root}' -maxdepth 5 -not -path '*/.git*' -not -path '*/target*' -not -path '*/.ferro-plugger*' -type f 2>/dev/null"
+        "find '${root}' -maxdepth 5 \\( -name .git -o -name target -o -name .build -o -name .ferro-plugger \\) -prune -o -type f -print 2>/dev/null"
     )
     let lines: Vec<str> = raw.split("\n")
     let i: u64 = 0u64
@@ -250,7 +250,11 @@ impl AstGovernanceVisitor {
                 let bi: u64 = 0u64
                 while bi < lock.bindings.len() {
                     let b: ProviderBinding = lock.bindings[bi]
-                    if b.sha256_hex.len() > 0u64 && !verify_binding_sha256(b, dir) {
+                    if b.sha256_hex.len() == 0u64 {
+                        let msg: str = "missing lockfile SHA-256 for target "
+                        msg.push(b.target)
+                        self.push_violation("G004", path, 1u64, 1u64, msg)
+                    } else if !verify_binding_sha256(b, dir) {
                         let msg: str = "lockfile SHA-256 mismatch for target "
                         msg.push(b.target)
                         self.push_violation("G004", path, 1u64, 1u64, msg)
