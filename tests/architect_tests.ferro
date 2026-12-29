@@ -78,7 +78,10 @@ test "pd_01_architect_binary_size_help_and_governance_clean_under_25ms" {
     let gov_max_ms: u64 = if is_ci { 1500u64 } else { 25u64 }
     std.sys.Stdio.write_out("pd_01 governance median_ms=${med_ms} (gate <= ${gov_max_ms} ms)\n")
     assert med_ms <= gov_max_ms
-    assert std.sys.Process.exec_sh("node -e \"const j=JSON.parse(process.argv[1]); process.exit(j.schema_version===1 && j.ok===true && j.violations.length===0 ? 0 : 1)\" '${g_json}'") == 0i32
+    if std.sys.Process.exec_sh("node -e \"const j=JSON.parse(process.argv[1]); process.exit(j.schema_version===1 && j.ok===true && j.violations.length===0 ? 0 : 1)\" '${g_json}'") != 0i32 {
+        std.sys.Stdio.write_err("FAIL pd_01 node parse: ${g_json}\n")
+        assert false
+    }
 }
 
 test "pd_02_governance_catches_injected_extern_with_exact_file_line_col" {
@@ -94,9 +97,11 @@ test "pd_02_governance_catches_injected_extern_with_exact_file_line_col" {
     let g_out: str = std.sys.Fs.read_str(out_p)
     let _ = std.sys.Process.exec_sh("rm -rf '${tmp_root}' '${out_p}'")
 
-    assert rc != 0i32
+    if rc == 0i32 || !g_out.contains("\"rule\":\"G002\"") {
+        std.sys.Stdio.write_err("FAIL pd_02 rc=${rc} out=${g_out}\n")
+        assert false
+    }
     assert g_out.contains("\"ok\":false")
-    assert g_out.contains("\"rule\":\"G002\"")
     assert g_out.contains("bad_app/main.ferro")
     assert g_out.contains("\"line\":4")
     assert g_out.contains("\"col\":5")
@@ -111,8 +116,10 @@ test "pd_02b_governance_exempts_rulebook_sync_mjs_only" {
     let rc_ok: i32 = std.sys.Process.exec_sh("'${bin}' governance --root '${tmp_ok}' --json > '${ok_p}' 2>/dev/null")
     let ok_out: str = std.sys.Fs.read_str(ok_p)
     let _ = std.sys.Process.exec_sh("rm -rf '${tmp_ok}' '${ok_p}'")
-    assert rc_ok == 0i32
-    assert ok_out.contains("\"ok\":true")
+    if rc_ok != 0i32 || !ok_out.contains("\"ok\":true") {
+        std.sys.Stdio.write_err("FAIL pd_02b ok rc=${rc_ok} out=${ok_out}\n")
+        assert false
+    }
 
     let tmp_bad: str = "/tmp/fp_pd02b_bad"
     let _ = std.sys.Process.exec_sh("rm -rf '${tmp_bad}' && mkdir -p '${tmp_bad}/scripts'")
@@ -121,9 +128,11 @@ test "pd_02b_governance_exempts_rulebook_sync_mjs_only" {
     let rc_bad: i32 = std.sys.Process.exec_sh("'${bin}' governance --root '${tmp_bad}' --json > '${bad_p}' 2>/dev/null")
     let bad_out: str = std.sys.Fs.read_str(bad_p)
     let _ = std.sys.Process.exec_sh("rm -rf '${tmp_bad}' '${bad_p}'")
-    assert rc_bad != 0i32
+    if rc_bad == 0i32 || !bad_out.contains("\"rule\":\"G001\"") {
+        std.sys.Stdio.write_err("FAIL pd_02b bad rc=${rc_bad} out=${bad_out}\n")
+        assert false
+    }
     assert bad_out.contains("\"ok\":false")
-    assert bad_out.contains("\"rule\":\"G001\"")
     assert bad_out.contains("scripts/helper.mjs")
 }
 
@@ -151,9 +160,11 @@ test "pd_03_context_analyze_and_switch_rollback_idempotent" {
     let orig_sha: str = sha256_hex(orig_bytes)
 
     let sw_out: str = std.sys.Process.capture_sh("'${bin}' switch --root '${tmp_ws}' --lock '${lock_p}' --target macos-arm64 --provider shell_tui --json")
+    if !sw_out.contains("\"ok\":true") || !sw_out.contains("\"to_provider\":\"shell-tui\"") {
+        std.sys.Stdio.write_err("FAIL pd_03 sw_out=${sw_out}\n")
+        assert false
+    }
     assert sw_out.contains("\"schema_version\":1")
-    assert sw_out.contains("\"ok\":true")
-    assert sw_out.contains("\"to_provider\":\"shell-tui\"")
 
     let after_sw: str = std.sys.Fs.read_str(lock_p)
     assert after_sw.contains("providers/shell_tui/provider.ferro")
@@ -206,6 +217,9 @@ test "pd_04_mcp_stdio_jsonrpc_roundtrip" {
 
     // Validate all 4 JSON-RPC responses strictly with Node JSON.parse!
     let vrc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const lines=fs.readFileSync('${resp_p}','utf8').trim().split('\\n').map(l=>JSON.parse(l)); if(lines.length!==4) process.exit(2); if(lines[0].id!==1 || !lines[0].result.serverInfo) process.exit(3); if(lines[1].id!==2 || lines[1].result.tools.length<8) process.exit(4); const g=JSON.parse(lines[2].result.content[0].text); if(lines[2].id!==3 || !g.ok || g.schema_version!==1) process.exit(5); const c=JSON.parse(lines[3].result.content[0].text); if(lines[3].id!==4 || c.contract_id!=='@ferro/shell@1') process.exit(6);\"")
+    if vrc != 0i32 {
+        std.sys.Stdio.write_err("FAIL pd_04 vrc=${vrc} resp=${std.sys.Fs.read_str(resp_p)}\n")
+    }
     let _ = std.sys.Process.exec_sh("rm -f '${req_p}' '${resp_p}'")
     assert vrc == 0i32
 }
