@@ -5,6 +5,10 @@ namespace plugger;
 
 pub const SHELL_CONTRACT_ID: str = ("@ferro/shell@1")
 
+pub fn sys_controls_contract_id() -> str {
+    "@ferro/sys-controls@1"
+}
+
 pub struct ShellWindowSpec {
     pub title: str,
     pub width: u32,
@@ -17,12 +21,14 @@ pub enum ShellCommand {
     Open { spec: ShellWindowSpec },
     NavigateHtml { html: str },
     EvalJs { script: str },
+    SysSync { kind: str, payload: str },
     Close,
 }
 
 pub enum ShellEvent {
     Ready { backend: str },
     Loaded { bytes: u64 },
+    SysSynced { kind: str, accepted: bool },
     IpcMessage { channel: str, body: str },
     Closed,
 }
@@ -39,13 +45,17 @@ pub trait ShellProvider {
     fn open(mut self, spec: ShellWindowSpec) -> Result<ShellEvent, str>
     fn load_html(mut self, html: str) -> Result<ShellEvent, str>
     fn eval_js(mut self, script: str) -> Result<str, str>
+    fn sys_sync(mut self, kind: str, payload: str) -> Result<ShellEvent, str>
     fn run_loop(mut self) -> u8
     fn close(mut self)
 }
 
 impl CanonicalPayload for ShellCommand {
     fn contract_id(self) -> str {
-        SHELL_CONTRACT_ID
+        match self {
+            .SysSync { .. } => sys_controls_contract_id(),
+            _ => SHELL_CONTRACT_ID,
+        }
     }
 
     fn op_name(self) -> str {
@@ -53,6 +63,7 @@ impl CanonicalPayload for ShellCommand {
             .Open { .. } => "open",
             .NavigateHtml { .. } => "navigate_html",
             .EvalJs { .. } => "eval_js",
+            .SysSync { kind, .. } => kind,
             .Close => "close",
         }
     }
@@ -72,6 +83,7 @@ impl CanonicalPayload for ShellCommand {
             },
             .NavigateHtml { html } => html,
             .EvalJs { script } => script,
+            .SysSync { payload, .. } => payload,
             .Close => "close",
         }
     }
@@ -89,6 +101,7 @@ pub fn shell_event_to_str(ev: ShellEvent) -> str {
             s.push_u64(bytes)
             s
         },
+        .SysSynced { kind, .. } => kind,
         .IpcMessage { channel, body } => {
             let s: str = "ipc:"
             s.push(channel)
@@ -102,13 +115,17 @@ pub fn shell_event_to_str(ev: ShellEvent) -> str {
 
 impl CanonicalPayload for ShellEvent {
     fn contract_id(self) -> str {
-        SHELL_CONTRACT_ID
+        match self {
+            .SysSynced { .. } => sys_controls_contract_id(),
+            _ => SHELL_CONTRACT_ID,
+        }
     }
 
     fn op_name(self) -> str {
         match self {
             .Ready { .. } => "ready",
             .Loaded { .. } => "loaded",
+            .SysSynced { kind, .. } => kind,
             .IpcMessage { .. } => "ipc_message",
             .Closed => "closed",
         }

@@ -61,6 +61,13 @@ impl ShellProvider for PlatformShell {
         Result<str, str>.Ok("dispatched")
     }
 
+    fn sys_sync(mut self, kind: str, payload: str) -> Result<ShellEvent, str> {
+        if !self.headless {
+            ndjson_emit_sys_sync(kind, payload)
+        }
+        Result<ShellEvent, str>.Ok(ShellEvent.SysSynced { kind: kind, accepted: true })
+    }
+
     fn run_loop(mut self) -> u8 {
         if self.headless { return 0u8 }
         let probe: PlatformShell = platform_create_shell()

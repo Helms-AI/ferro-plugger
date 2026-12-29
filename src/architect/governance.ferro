@@ -438,6 +438,9 @@ pub fn cmd_analyze(root: str, json_mode: bool) -> u8 {
 }
 
 pub fn cmd_context(root: str, target: str, lock_path_in: str, json_mode: bool) -> u8 {
+    if is_known_template(target) {
+        return cmd_context_template(target, json_mode)
+    }
     let tgt: str = if target.len() > 0u64 { target } else { "macos-arm64" }
     let lpath: str = if lock_path_in.len() > 0u64 { lock_path_in } else { arch_path_join(root, "examples/hello_shell/plugger.lock") }
     if !std.sys.Fs.exists(lpath) {

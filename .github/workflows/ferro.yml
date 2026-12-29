@@ -1,0 +1,17 @@
+name: ferro
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ferro:
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-lib.yml@v1.0.1
+    with:
+      ferro-version: "0.2.0"
+      pure-ferro-dirs: "src/plugger tests"
+      build-cmd: 'mkdir -p target/release && "$FERRO_BIN" build --plugger src/architect/architect.lock src/architect/main.ferro -o target/release/ferro-architect'
+      smoke-cmd: 'target/release/ferro-architect governance --json && target/release/ferro-architect verify --json'

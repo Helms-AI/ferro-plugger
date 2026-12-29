@@ -1,0 +1,24 @@
+// Ferro Plugger — Structured JSON DLQ Codec for @ferro/sys-controls@1.
+// Separated from pipeline.ferro so freestanding WASM32 edge workers stay <= 35 KB.
+namespace plugger;
+
+pub fn format_dlq_entry_json(entry: DeadLetterEntry) -> str {
+    let colon: u64 = entry.reason.find(":")
+    let code: str = if colon < entry.reason.len() {
+        plug_str_slice(entry.reason, 0u64, colon)
+    } else {
+        "E_DLQ_REJECTED"
+    }
+    let out: str = "{\"schema_version\":1,\"code\":\""
+    plug_push_json_esc(mut out, code)
+    out.push("\",\"reason\":\"")
+    plug_push_json_esc(mut out, entry.reason)
+    out.push("\",\"correlation_id\":\"")
+    plug_push_json_esc(mut out, entry.env.corr.to_hex())
+    out.push("\",\"contract_id\":\"")
+    plug_push_json_esc(mut out, entry.env.contract_id)
+    out.push("\",\"op\":\"")
+    plug_push_json_esc(mut out, entry.env.op)
+    out.push("\"}")
+    out
+}

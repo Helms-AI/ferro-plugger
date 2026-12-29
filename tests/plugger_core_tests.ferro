@@ -7,6 +7,7 @@ priv struct MockShell {
     pub open_count: u64,
     pub load_count: u64,
     pub eval_count: u64,
+    pub sys_sync_count: u64,
     pub close_count: u64,
     pub last_html: str,
     pub fail_next_eval: bool,
@@ -20,6 +21,7 @@ priv fn MockShell.new(name: str) -> MockShell {
         open_count: 0u64,
         load_count: 0u64,
         eval_count: 0u64,
+        sys_sync_count: 0u64,
         close_count: 0u64,
         last_html: "",
         fail_next_eval: false,
@@ -62,6 +64,12 @@ impl ShellProvider for MockShell {
         let res: str = "eval:"
         res.push(script)
         Result<str, str>.Ok(res)
+    }
+
+    fn sys_sync(mut self, kind: str, payload: str) -> Result<ShellEvent, str> {
+        let _ = payload
+        self.sys_sync_count = self.sys_sync_count + 1u64
+        Result<ShellEvent, str>.Ok(ShellEvent.SysSynced { kind: kind, accepted: true })
     }
 
     fn run_loop(mut self) -> u8 {

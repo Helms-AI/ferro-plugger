@@ -176,6 +176,18 @@ impl ShellProvider for PlatformShell {
         Result<str, str>.Ok("dispatched")
     }
 
+    pub fn sys_sync(mut self, kind: str, payload: str) -> Result<ShellEvent, str> {
+        if kind == "sys_sync.window_chrome" && !self.window.is_null() {
+            let title: str = pipe_json_str(payload, "title")
+            if title.len() > 0u64 {
+                objc_msg_v1(self.window, sel_registerName("setTitle:".as_cstr()), ns_string_from(title))
+            }
+        } else if kind == "sys_sync.safe_area" && !self.webview.is_null() {
+            let _ = self.eval_js(safe_area_css_js(payload))
+        }
+        Result<ShellEvent, str>.Ok(ShellEvent.SysSynced { kind: kind, accepted: true })
+    }
+
     pub fn run_loop(mut self) -> u8 {
         if !self.headless && !self.app.is_null() {
             objc_msg_v0(self.app, sel_registerName("run".as_cstr()))

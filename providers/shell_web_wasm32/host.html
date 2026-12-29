@@ -25,7 +25,19 @@
         env: {
           dom_open(p, n, w, h) { titleEl.textContent = `${readStr(p, n)} (${w}x${h})`; return 0; },
           dom_load_html(p, n) { vpEl.innerHTML = readStr(p, n); return 0; },
-          dom_eval_js(p, n) { logEl.textContent += `[eval] ${readStr(p, n)}\n`; return 0; },
+          dom_eval_js(p, n) {
+            const js = readStr(p, n);
+            logEl.textContent += `[eval] ${js}\n`;
+            if (js.startsWith("var s=document.documentElement.style;")) {
+              const m = [...js.matchAll(/setProperty\('(--os-inset-[a-z]+)','(\d+px)'\)/g)];
+              for (const [, k, v] of m) document.documentElement.style.setProperty(k, v);
+            } else if (js.startsWith("document.title='")) {
+              const t = js.slice(16, js.endsWith("';") ? -2 : -1);
+              document.title = t;
+              titleEl.textContent = t;
+            }
+            return 0;
+          },
           dom_log(p, n) { logEl.textContent += readStr(p, n); },
           sh_next_uid: (() => { let id = 1n; return () => id++; })(),
           sh_fs_exists() { return 0; },

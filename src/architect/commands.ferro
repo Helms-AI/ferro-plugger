@@ -15,6 +15,7 @@ pub fn lookup_provider_catalog(name: str) -> ProviderCatalogEntry {
     let layers: Vec<str> = Vec.new()
     if name == "shell_macos_wkwebview" || name == "shell-macos-wkwebview" {
         layers.push("../../src/plugger/layers/posix_host.ferro")
+        layers.push("../../src/plugger/layers/sys_css.ferro")
         flags.push("-framework"); flags.push("Cocoa")
         flags.push("-framework"); flags.push("WebKit")
         return ProviderCatalogEntry { found: true, provider_id: "shell-macos-wkwebview", rel_source: "../../providers/shell_macos_wkwebview/provider.ferro", extra_layers: layers, link_flags: flags }
@@ -26,11 +27,13 @@ pub fn lookup_provider_catalog(name: str) -> ProviderCatalogEntry {
     }
     if name == "shell_linux_webkitgtk" || name == "shell-linux-webkitgtk" {
         layers.push("../../src/plugger/layers/posix_host.ferro")
+        layers.push("../../src/plugger/layers/sys_css.ferro")
         flags.push("-lgtk-3"); flags.push("-lwebkit2gtk-4.1")
         return ProviderCatalogEntry { found: true, provider_id: "shell-linux-webkitgtk", rel_source: "../../providers/shell_linux_webkitgtk/provider.ferro", extra_layers: layers, link_flags: flags }
     }
     if name == "shell_linux_gtk4_wayland" || name == "shell-linux-gtk4-wayland" {
         layers.push("../../src/plugger/layers/posix_host.ferro")
+        layers.push("../../src/plugger/layers/sys_css.ferro")
         flags.push("-lgtk-4"); flags.push("-lwebkitgtk-6.0")
         return ProviderCatalogEntry { found: true, provider_id: "shell-linux-gtk4-wayland", rel_source: "../../providers/shell_linux_gtk4_wayland/provider.ferro", extra_layers: layers, link_flags: flags }
     }
@@ -40,6 +43,7 @@ pub fn lookup_provider_catalog(name: str) -> ProviderCatalogEntry {
         return ProviderCatalogEntry { found: true, provider_id: "shell-windows-webview2", rel_source: "../../providers/shell_windows_webview2/provider.ferro", extra_layers: layers, link_flags: flags }
     }
     if name == "shell_web_wasm32" || name == "shell-web-wasm32" {
+        layers.push("../../src/plugger/layers/sys_css.ferro")
         return ProviderCatalogEntry { found: true, provider_id: "shell-web-wasm32", rel_source: "../../providers/shell_web_wasm32/provider.ferro", extra_layers: layers, link_flags: flags }
     }
     if name == "shell_cloudflare_worker" || name == "shell-cloudflare-worker" {
@@ -53,6 +57,7 @@ pub fn lookup_provider_catalog(name: str) -> ProviderCatalogEntry {
     }
     if name == "shell_tui" || name == "shell-tui" {
         layers.push("../../src/plugger/layers/posix_host.ferro")
+        layers.push("../../src/plugger/layers/sys_css.ferro")
         return ProviderCatalogEntry { found: true, provider_id: "shell-tui", rel_source: "../../providers/shell_tui/provider.ferro", extra_layers: layers, link_flags: flags }
     }
     ProviderCatalogEntry { found: false, provider_id: "", rel_source: "", extra_layers: layers, link_flags: flags }
@@ -208,8 +213,15 @@ pub fn cmd_plan(root: str, lock_path_in: str, target: str, provider: str, json_m
 pub fn cmd_switch(root: str, lock_path_in: str, target: str, provider: str, json_mode: bool) -> u8 {
     let lpath: str = if lock_path_in.len() > 0u64 { lock_path_in } else { arch_path_join(root, "examples/hello_shell/plugger.lock") }
     let tgt: str = if target.len() > 0u64 { target } else { "macos-arm64" }
+    let is_tpl_swap: bool = tgt == "template"
     let cat: ProviderCatalogEntry = lookup_provider_catalog(provider)
-    if !cat.found {
+    if is_tpl_swap {
+        if !is_known_template(provider) {
+            if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"unknown template\"}\n") }
+            else { std.sys.Stdio.write_err("switch: unknown template `${provider}`\n") }
+            return 1u8
+        }
+    } else if !cat.found {
         if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"unknown provider\"}\n") }
         else { std.sys.Stdio.write_err("switch: unknown provider `${provider}`\n") }
         return 1u8
@@ -231,6 +243,7 @@ pub fn cmd_switch(root: str, lock_path_in: str, target: str, provider: str, json
     }
 
     let ldir: str = arch_dirname(lpath)
+    let to_pid: str = if is_tpl_swap { provider } else { cat.provider_id }
     let updated_bindings: Vec<ProviderBinding> = Vec.new()
     let found_tgt: bool = false
     let from_pid: str = ""
@@ -241,20 +254,23 @@ pub fn cmd_switch(root: str, lock_path_in: str, target: str, provider: str, json
             found_tgt = true
             from_pid = b.provider_id
             let new_srcs: Vec<str> = Vec.new()
+            let new_flags: Vec<str> = if is_tpl_swap { b.link_flags } else { cat.link_flags }
             let si: u64 = 0u64
             while si < b.sources.len() {
                 let s: str = b.sources[si]
-                if !s.contains("providers/") && !s.contains("src/plugger/layers/") {
+                if is_tpl_swap || (!s.contains("providers/") && !s.contains("src/plugger/layers/")) {
                     new_srcs.push(s)
                 }
                 si = si + 1u64
             }
-            let li: u64 = 0u64
-            while li < cat.extra_layers.len() {
-                new_srcs.push(cat.extra_layers[li])
-                li = li + 1u64
+            if !is_tpl_swap {
+                let li: u64 = 0u64
+                while li < cat.extra_layers.len() {
+                    new_srcs.push(cat.extra_layers[li])
+                    li = li + 1u64
+                }
+                new_srcs.push(cat.rel_source)
             }
-            new_srcs.push(cat.rel_source)
             let new_sha: str = match compute_sources_sha256(new_srcs, ldir) {
                 .Ok(h) => h,
                 .Err(e) => {
@@ -265,11 +281,11 @@ pub fn cmd_switch(root: str, lock_path_in: str, target: str, provider: str, json
             }
             updated_bindings.push(ProviderBinding {
                 target: b.target,
-                provider_id: cat.provider_id,
+                provider_id: to_pid,
                 contract_id: b.contract_id,
                 version: b.version,
                 sources: new_srcs,
-                link_flags: cat.link_flags,
+                link_flags: new_flags,
                 sha256_hex: new_sha,
             })
         } else {
@@ -295,7 +311,7 @@ pub fn cmd_switch(root: str, lock_path_in: str, target: str, provider: str, json
         lock_path: lpath,
         target: tgt,
         from_provider: from_pid,
-        to_provider: cat.provider_id,
+        to_provider: to_pid,
         before_sha256: before_sha,
         after_sha256: after_sha,
         before_content: before_txt,
@@ -315,13 +331,13 @@ pub fn cmd_switch(root: str, lock_path_in: str, target: str, provider: str, json
         arch_push_json_esc(mut out, rid)
         out.push("\",\"target\":\""); arch_push_json_esc(mut out, tgt)
         out.push("\",\"from_provider\":\""); arch_push_json_esc(mut out, from_pid)
-        out.push("\",\"to_provider\":\""); arch_push_json_esc(mut out, cat.provider_id)
+        out.push("\",\"to_provider\":\""); arch_push_json_esc(mut out, to_pid)
         out.push("\",\"before_sha256\":\""); out.push(before_sha)
         out.push("\",\"after_sha256\":\""); out.push(after_sha)
         out.push("\"}\n")
         std.sys.Stdio.write_out(out)
     } else {
-        std.sys.Stdio.write_out("switched ${tgt}: ${from_pid} -> ${cat.provider_id} (receipt ${rid})\n")
+        std.sys.Stdio.write_out("switched ${tgt}: ${from_pid} -> ${to_pid} (receipt ${rid})\n")
     }
     0u8
 }
