@@ -17,4 +17,5 @@ jobs:
       ferro-version: "0.2.0"
       plugin-path: plugin
       marketplace: Helms-AI/ferro-marketplace
+      prebuild: 'mkdir -p target/release && "$FERRO_BIN" build --plugger src/architect/architect.lock src/architect/main.ferro -o target/release/ferro-architect'
     secrets: inherit
