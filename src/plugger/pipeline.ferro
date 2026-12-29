@@ -1,4 +1,4 @@
-// Ferro Plugger — GoF Chain of Responsibility & EIP 9-Stage Pipes-and-Filters Pipeline.
+// Ferro Plugger — Chain of Responsibility & 9-Stage Pipes and Filters Pipeline.
 // Traits: GuardFilter, RedactorFilter, AuditTap (Wire Tap), DeadLetterSink (DLQ).
 // Concrete components: GuardChain, RedactorChain, RingAuditTap, VecDeadLetterSink,
 // ShellEventBus (Pub-Sub), IdempotentReceiver (BLAKE3 dedup).
@@ -22,7 +22,7 @@ pub trait DeadLetterSink {
     fn push_dlq(mut self, reason: str, env: PluggerEnvelope)
 }
 
-// ---- GoF Chain of Responsibility: Schema -> PayloadSize -> SafeHtml GuardChain ----
+// ---- Chain of Responsibility: Schema -> PayloadSize -> SafeHtml GuardChain ----
 
 pub struct GuardChain {
     pub max_payload_bytes: u64,
@@ -195,7 +195,7 @@ impl RedactorFilter for RedactorChain {
     }
 }
 
-// ---- EIP Wire Tap: Bounded RingAuditTap ----
+// ---- Wire Tap: Bounded RingAuditTap ----
 
 pub struct AuditRecord {
     pub stage: str,
@@ -247,7 +247,7 @@ impl AuditTap for RingAuditTap {
     }
 }
 
-// ---- EIP Dead Letter Channel: VecDeadLetterSink ----
+// ---- Dead Letter Channel: VecDeadLetterSink ----
 
 pub struct DeadLetterEntry {
     pub reason: str,
@@ -284,7 +284,7 @@ impl DeadLetterSink for VecDeadLetterSink {
     }
 }
 
-// ---- EIP Publish-Subscribe Channel: ShellEventBus ----
+// ---- Publish-Subscribe Channel: ShellEventBus ----
 
 pub struct EventRecord {
     pub corr_hex: str,
@@ -343,7 +343,7 @@ impl ShellEventBus {
     }
 }
 
-// ---- EIP Idempotent Receiver (BLAKE3 Deduplication Cache) ----
+// ---- Idempotent Receiver (BLAKE3 Deduplication Cache) ----
 
 pub struct IdemEntry {
     pub key_hex: str,
@@ -400,7 +400,7 @@ priv fn make_idem_key(corr_hex: str, op: str, payload: str) -> str {
     blake3_hex(k)
 }
 
-// ---- EIP 9-Stage Monomorphized Pipes-and-Filters Pipeline ----
+// ---- 9-Stage Monomorphized Pipes and Filters Pipeline ----
 
 pub fn run_guarded_pipeline<S: ShellProvider, G: GuardFilter, R: RedactorFilter, A: AuditTap, D: DeadLetterSink>(
     mut shell: S,

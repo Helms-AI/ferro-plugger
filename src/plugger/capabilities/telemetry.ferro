@@ -1,5 +1,5 @@
 // Ferro Plugger — @ferro/telemetry@1 Observability & Span Sink Capability Seam.
-// Zero-vtable EIP Wire Tap / TelemetrySink with Noop, Ring JSONL & OTLP JSON providers.
+// Zero-vtable Wire Tap / TelemetrySink with Noop, Ring JSONL & OTLP JSON providers.
 namespace plugger;
 
 pub const TELEMETRY_CONTRACT_ID: str = ("@ferro/telemetry@1")

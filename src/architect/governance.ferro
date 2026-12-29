@@ -1,4 +1,4 @@
-// Ferro Architect — GoF Single-Pass AST Governance Visitor, Analyzer & Context Card.
+// Ferro Architect — Single-Pass AST Governance Visitor, Analyzer & Context Card.
 // Enforces boundary rules (G001..G004) across the repository in <= 25 ms.
 namespace plugger.architect;
 
@@ -112,7 +112,7 @@ pub fn arch_list_repo_files(root: str) -> Vec<str> {
     out
 }
 
-// ---- GoF Visitor: AstGovernanceVisitor ----
+// ---- Visitor: AstGovernanceVisitor ----
 
 pub struct GovernanceViolation {
     pub rule: str,

@@ -125,7 +125,7 @@ test "ps_01_sys_sync_and_sys_effect_guarded_pipeline_and_dlq_codes" {
     }
     assert match run_guarded_pipeline(mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, n_ok_env, ShellCommand.SysSync { kind: n_ok_env.op, payload: n_ok_env.payload }) { .Ok(_) => true, .Err(_) => false }
 
-    // 4. Adversarial DLQ rejections with exact codes from #102 / ferro-ui sys_eip.ferro
+    // 4. Adversarial DLQ rejections with exact codes from #102 / ferro-ui sys_routing.ferro
     let bad_ops: Vec<str> = Vec.new()
     let bad_pays: Vec<str> = Vec.new()
     let exp_codes: Vec<str> = Vec.new()

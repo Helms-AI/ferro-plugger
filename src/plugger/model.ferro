@@ -74,7 +74,7 @@ pub fn is_valid_utf8(s: str) -> bool {
     }
 }
 
-// ---- EIP Correlation Identifier ----
+// ---- Correlation Identifier ----
 
 @derive(Copy)
 pub struct CorrelationId {
@@ -187,7 +187,7 @@ pub fn semver_to_str(v: SemVer) -> str {
     out
 }
 
-// ---- EIP Canonical Data Model & Envelope Wrapper ----
+// ---- Canonical Data Model & Envelope Wrapper ----
 
 pub enum EnvelopeKind {
     Command,
