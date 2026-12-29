@@ -48,3 +48,13 @@
 - **Excludes:** Do not modify `Helms-AI/ferro` or UI component libraries directly; hand off upstream compiler or UI requests to dedicated repo sessions.
 - **Governance invariants (`G001`–`G004`):** Pure Ferro only (`G001`, exempting `templates/cloudflare-worker/` and `.rules/sync.mjs`), zero `extern fn` outside `providers/` (`G002`), zero cross-OS symbol bleed (`G003`), and SHA-256-verified lockfiles (`G004`).
 - **Verification:** `ferro check --json .`, `ferro test .`, `./target/release/ferro-architect governance --json` (`0` violations), `./target/release/ferro-architect verify --json`, and `node .rules/sync.mjs --check`.
+
+## Modular Rules Index
+
+For harnesses without native path or topic rule loading (such as Codex), read the relevant file in `.rules/` before working on matching paths or topics:
+
+| Rule | Trigger | Scope / Topic |
+| :--- | :--- | :--- |
+| `.rules/hub/ferro-hub/stacks/provider-ffi-safety.md` | Path match | `providers/**/*.ferro` — FFI isolation, ABI safety, macOS window bootstrap, and SHA-256 lockfile checklist when editing OS providers under providers/**/*.ferro. |
+| `.rules/hub/ferro-hub/workflows/cross-repo-handoff.md` | Topic match | Structured template and checklist for handing off upstream or sibling repo work to a dedicated target-repo agent session. |
+| `.rules/hub/ferro-hub/workflows/gitflow-release.md` | Topic match | Step-by-step GitFlow and SemVer release checklist for cutting vX.Y.Z releases across Ferro repositories. |
