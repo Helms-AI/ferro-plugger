@@ -43,10 +43,25 @@ pub fn GuardChain.permissive(max_payload_bytes: u64) -> GuardChain {
     }
 }
 
-priv fn has_unsafe_html_pattern(s: str) -> bool {
-    if s.contains("<script") || s.contains("<SCRIPT") { return true }
-    if s.contains("javascript:") || s.contains("onerror=") { return true }
+@noinline
+priv fn contains_ci(s: str, pat: str) -> bool {
+    let sn: u64 = s.len()
+    let pn: u64 = pat.len()
+    if pn > sn { return false }
+    let lim: u64 = sn - pn
+    let i: u64 = 0u64
+    while i <= lim {
+        let k: u64 = 0u64
+        while k < pn && (s.byte(i + k) | 32u8) == pat.byte(k) { k = k + 1u64 }
+        if k == pn { return true }
+        i = i + 1u64
+    }
     false
+}
+
+@noinline
+pub fn has_unsafe_html_pattern(s: str) -> bool {
+    contains_ci(s, "<script") || contains_ci(s, "javascript:") || contains_ci(s, "onerror=")
 }
 
 priv fn pipe_val_idx(s: str, key: str) -> u64 {
