@@ -23,7 +23,7 @@
         "-framework",
         "WebKit"
       ],
-      "sha256": "00e688f539228dcae2157fbcf783721eebd8be64cf5988e31f770bd08c0292ec"
+      "sha256": "d11350bb42d2fab77614de86c6e6eb8ff9029ec1fb0c3ef1bb68a280bc851839"
     },
     "linux-x86_64": {
       "provider_id": "shell-linux-webkitgtk",
