@@ -1,0 +1,297 @@
+// Ferro Plugger — Opt-In SHA-256-Verified Host Bridge (@ferro/ui-bridge@1).
+// GuardChain.strict remains 100% fail-closed (blocking <script> in NavigateHtml).
+// Bridge injection and event/patch routing require explicit opt-in via
+// `PluggerKernelBuilder.with_signed_ui_bridge(true)`. Zero vtables, zero unsafe.
+namespace plugger;
+
+pub fn ui_bridge_contract_id() -> str {
+    "@ferro/ui-bridge@1"
+}
+
+pub fn signed_ui_bridge_script() -> str {
+    "(()=>{'use strict';const send=e=>{if(window.ferroHostPost){window.ferroHostPost(JSON.stringify(e));}};document.addEventListener('click',ev=>{const el=ev.target.closest('[data-ferro-action]');if(el)send({schema_version:1,corr_id:String(Date.now()),kind:'action',target_id:el.dataset.ferroAction,value:''});});})();"
+}
+
+pub fn signed_ui_bridge_script_sha256() -> str {
+    sha256_hex(signed_ui_bridge_script())
+}
+
+pub fn verify_ui_bridge_signature(script: str, expected_sha256: str) -> bool {
+    if expected_sha256.len() != 64u64 || script.len() == 0u64 { return false }
+    sha256_hex(script) == expected_sha256
+}
+
+pub enum UiBridgeEventKind {
+    Action,
+    Sort,
+    Filter,
+    Resize,
+    Shortcut,
+    Input,
+    Tab,
+}
+
+pub struct UiBridgeEvent {
+    pub schema_version: u32,
+    pub corr_id: str,
+    pub kind: UiBridgeEventKind,
+    pub target_id: str,
+    pub value: str,
+}
+
+pub struct UiBridgePatch {
+    pub schema_version: u32,
+    pub corr_id: str,
+    pub target_id: str,
+    pub html_fragment: str,
+}
+
+pub fn ui_bridge_kind_from_str(s: str) -> Option<UiBridgeEventKind> {
+    if s == "action" { return Option<UiBridgeEventKind>.Some(UiBridgeEventKind.Action) }
+    if s == "sort" { return Option<UiBridgeEventKind>.Some(UiBridgeEventKind.Sort) }
+    if s == "filter" { return Option<UiBridgeEventKind>.Some(UiBridgeEventKind.Filter) }
+    if s == "resize" { return Option<UiBridgeEventKind>.Some(UiBridgeEventKind.Resize) }
+    if s == "shortcut" { return Option<UiBridgeEventKind>.Some(UiBridgeEventKind.Shortcut) }
+    if s == "input" { return Option<UiBridgeEventKind>.Some(UiBridgeEventKind.Input) }
+    if s == "tab" { return Option<UiBridgeEventKind>.Some(UiBridgeEventKind.Tab) }
+    Option<UiBridgeEventKind>.None
+}
+
+pub fn ui_bridge_kind_to_str(k: UiBridgeEventKind) -> str {
+    match k {
+        .Action => "action",
+        .Sort => "sort",
+        .Filter => "filter",
+        .Resize => "resize",
+        .Shortcut => "shortcut",
+        .Input => "input",
+        .Tab => "tab",
+    }
+}
+
+priv fn ub_has_xss(s: str) -> bool {
+    s.contains("<script") || s.contains("<SCRIPT") || s.contains("javascript:") || s.contains("onerror=")
+}
+
+priv fn ub_json_str(json: str, field: str) -> str {
+    let k: str = "\""
+    k.push(field)
+    k.push("\":")
+    let pos: u64 = json.find(k)
+    if pos >= json.len() { return "" }
+    let p: u64 = pos + k.len()
+    let n: u64 = json.len()
+    while p < n && json.byte(p) <= 32u8 { p = p + 1u64 }
+    if p >= n || json.byte(p) != 34u8 { return "" }
+    p = p + 1u64
+    let out: str = ""
+    while p < n && json.byte(p) != 34u8 {
+        let b: u8 = json.byte(p)
+        if b == 92u8 && p + 1u64 < n {
+            let e: u8 = json.byte(p + 1u64)
+            if e == 110u8 { out.push_byte(10u8) }
+            else if e == 114u8 { out.push_byte(13u8) }
+            else if e == 116u8 { out.push_byte(9u8) }
+            else { out.push_byte(e) }
+            p = p + 2u64
+        } else {
+            out.push_byte(b)
+            p = p + 1u64
+        }
+    }
+    out
+}
+
+priv fn ub_json_u32(json: str, field: str) -> Result<u32, str> {
+    let k: str = "\""
+    k.push(field)
+    k.push("\":")
+    let pos: u64 = json.find(k)
+    if pos >= json.len() { return Result<u32, str>.Err("E_BRIDGE_INVALID_EVENT: missing numeric field") }
+    let p: u64 = pos + k.len()
+    let n: u64 = json.len()
+    while p < n && json.byte(p) <= 32u8 { p = p + 1u64 }
+    if p >= n || json.byte(p) < 48u8 || json.byte(p) > 57u8 {
+        return Result<u32, str>.Err("E_BRIDGE_INVALID_EVENT: non-numeric field")
+    }
+    let acc: u64 = 0u64
+    while p < n && json.byte(p) >= 48u8 && json.byte(p) <= 57u8 {
+        acc = acc * 10u64 + (json.byte(p) - 48u8).to_u64()
+        p = p + 1u64
+    }
+    Result<u32, str>.Ok(acc.to_u32())
+}
+
+pub fn parse_ui_bridge_event(json: str) -> Result<UiBridgeEvent, str> {
+    let t: str = json.trim()
+    if t.len() == 0u64 || t.len() > 4096u64 {
+        return Result<UiBridgeEvent, str>.Err("E_BRIDGE_INVALID_EVENT: payload size out of bounds")
+    }
+    if t.byte(0u64) != 123u8 || t.byte(t.len() - 1u64) != 125u8 {
+        return Result<UiBridgeEvent, str>.Err("E_BRIDGE_INVALID_EVENT: malformed JSON object")
+    }
+    if !is_valid_utf8(t) {
+        return Result<UiBridgeEvent, str>.Err("E_BRIDGE_INVALID_EVENT: invalid UTF-8")
+    }
+    if ub_has_xss(t) {
+        return Result<UiBridgeEvent, str>.Err("E_BRIDGE_INVALID_EVENT: unsafe script content rejected")
+    }
+    let sv: u32 = match ub_json_u32(t, "schema_version") {
+        .Ok(v) => v,
+        .Err(e) => { return Result<UiBridgeEvent, str>.Err(e) },
+    }
+    if sv != 1u32 {
+        return Result<UiBridgeEvent, str>.Err("E_BRIDGE_INVALID_EVENT: unsupported schema_version")
+    }
+    let kind_s: str = ub_json_str(t, "kind")
+    let kind: UiBridgeEventKind = match ui_bridge_kind_from_str(kind_s) {
+        .Some(k) => k,
+        .None => { return Result<UiBridgeEvent, str>.Err("E_BRIDGE_INVALID_EVENT: unknown event kind") },
+    }
+    let target_id: str = ub_json_str(t, "target_id")
+    if target_id.trim().len() == 0u64 {
+        return Result<UiBridgeEvent, str>.Err("E_BRIDGE_INVALID_EVENT: empty target_id")
+    }
+    let corr_id: str = ub_json_str(t, "corr_id")
+    let val: str = ub_json_str(t, "value")
+    Result<UiBridgeEvent, str>.Ok(UiBridgeEvent {
+        schema_version: sv,
+        corr_id: corr_id,
+        kind: kind,
+        target_id: target_id,
+        value: val,
+    })
+}
+
+pub fn encode_ui_bridge_patch(p: UiBridgePatch) -> Result<str, str> {
+    if p.schema_version != 1u32 {
+        return Result<str, str>.Err("E_BRIDGE_INVALID_EVENT: unsupported patch schema_version")
+    }
+    if p.target_id.trim().len() == 0u64 {
+        return Result<str, str>.Err("E_BRIDGE_INVALID_EVENT: empty patch target_id")
+    }
+    if ub_has_xss(p.html_fragment) {
+        return Result<str, str>.Err("E_BRIDGE_INVALID_EVENT: unsafe script in patch fragment")
+    }
+    let out: str = "{\"schema_version\":1,\"corr_id\":\""
+    plug_push_json_esc(mut out, p.corr_id)
+    out.push("\",\"target_id\":\"")
+    plug_push_json_esc(mut out, p.target_id)
+    out.push("\",\"html_fragment\":\"")
+    plug_push_json_esc(mut out, p.html_fragment)
+    out.push("\"}")
+    Result<str, str>.Ok(out)
+}
+
+priv fn ub_make_env(op: str, payload: str) -> PluggerEnvelope {
+    PluggerEnvelope {
+        schema_version: 1u32,
+        corr: CorrelationId.mint(),
+        kind: EnvelopeKind.Command,
+        contract_id: ui_bridge_contract_id(),
+        op: op,
+        payload: payload,
+        digest_hex: "",
+        ts_ns: std.perf.now_ns(),
+    }
+}
+
+pub fn inject_signed_ui_bridge<S: ShellProvider>(
+    mut k: PluggerContainer,
+    mut sh: S,
+    script: str,
+    expected_sha256: str,
+) -> Result<PluggerEnvelope, str> {
+    let env: PluggerEnvelope = ub_make_env("bridge.inject", expected_sha256)
+    if !k.config.signed_ui_bridge {
+        let e: str = "E_BRIDGE_DISABLED: signed_ui_bridge opt-in required"
+        k.dlq.push_dlq(e, env)
+        return Result<PluggerEnvelope, str>.Err(e)
+    }
+    if !verify_ui_bridge_signature(script, expected_sha256) {
+        let e: str = "E_BRIDGE_BAD_SIG: bridge script SHA-256 mismatch"
+        k.dlq.push_dlq(e, env)
+        return Result<PluggerEnvelope, str>.Err(e)
+    }
+    k.audit.record("bridge_pre", env)
+    let out: str = match sh.eval_js(script) {
+        .Ok(v) => v,
+        .Err(e) => {
+            k.dlq.push_dlq(e, env)
+            return Result<PluggerEnvelope, str>.Err(e)
+        },
+    }
+    let reply: PluggerEnvelope = seal_reply_envelope(env.corr, ui_bridge_contract_id(), "bridge.inject", out, std.perf.now_ns())
+    k.audit.record("bridge_post", reply)
+    k.bus.publish(env.corr.to_hex(), "bridge.inject", expected_sha256, reply.ts_ns)
+    Result<PluggerEnvelope, str>.Ok(reply)
+}
+
+pub fn dispatch_ui_bridge_event<S: ShellProvider>(
+    mut k: PluggerContainer,
+    mut sh: S,
+    event_json: str,
+    expected_sha256: str,
+    script: str,
+) -> Result<UiBridgeEvent, str> {
+    let _ = sh
+    let raw_env: PluggerEnvelope = ub_make_env("bridge.event", event_json)
+    if !k.config.signed_ui_bridge {
+        let e: str = "E_BRIDGE_DISABLED: signed_ui_bridge opt-in required"
+        k.dlq.push_dlq(e, raw_env)
+        return Result<UiBridgeEvent, str>.Err(e)
+    }
+    if !verify_ui_bridge_signature(script, expected_sha256) {
+        let e: str = "E_BRIDGE_BAD_SIG: bridge script SHA-256 mismatch"
+        k.dlq.push_dlq(e, raw_env)
+        return Result<UiBridgeEvent, str>.Err(e)
+    }
+    let ev: UiBridgeEvent = match parse_ui_bridge_event(event_json) {
+        .Ok(v) => v,
+        .Err(e) => {
+            k.dlq.push_dlq(e, raw_env)
+            return Result<UiBridgeEvent, str>.Err(e)
+        },
+    }
+    let op: str = "bridge."
+    op.push(ui_bridge_kind_to_str(ev.kind))
+    let clean_env: PluggerEnvelope = k.redactor.redact(ub_make_env(op, event_json))
+    k.audit.record("pre", clean_env)
+    let now: u64 = std.perf.now_ns()
+    k.audit.record("post", clean_env)
+    k.bus.publish(clean_env.corr.to_hex(), op, clean_env.payload, now)
+    k.metrics.record(true, now.wrapping_sub(raw_env.ts_ns))
+    Result<UiBridgeEvent, str>.Ok(ev)
+}
+
+pub fn dispatch_ui_bridge_patch<S: ShellProvider>(
+    mut k: PluggerContainer,
+    mut sh: S,
+    patch: UiBridgePatch,
+) -> Result<PluggerEnvelope, str> {
+    let raw_env: PluggerEnvelope = ub_make_env("bridge.patch", patch.target_id)
+    if !k.config.signed_ui_bridge {
+        let e: str = "E_BRIDGE_DISABLED: signed_ui_bridge opt-in required"
+        k.dlq.push_dlq(e, raw_env)
+        return Result<PluggerEnvelope, str>.Err(e)
+    }
+    let encoded: str = match encode_ui_bridge_patch(patch) {
+        .Ok(s) => s,
+        .Err(e) => {
+            k.dlq.push_dlq(e, raw_env)
+            return Result<PluggerEnvelope, str>.Err(e)
+        },
+    }
+    let env: PluggerEnvelope = ub_make_env("bridge.patch", encoded)
+    run_guarded_pipeline(
+        mut sh,
+        k.guard,
+        k.redactor,
+        mut k.audit,
+        mut k.dlq,
+        mut k.idem,
+        mut k.bus,
+        env,
+        ShellCommand.SysSync { kind: "bridge.patch", payload: encoded },
+    )
+}
