@@ -1,0 +1,56 @@
+// Ferro Plugger — Shared SafeArea CSS & WindowChrome JSON Helpers for WebView/GTK/TUI Hosts.
+// Excluded from headless edge worker / daemon lockfiles to keep WASM32 edge binaries <= 35 KB.
+namespace plugger;
+
+priv fn sys_json_val_pos(s: str, field: str) -> u64 {
+    let k: str = "\""
+    k.push(field)
+    k.push("\":")
+    let pos: u64 = s.find(k)
+    if pos >= s.len() { return s.len() }
+    let p: u64 = pos + k.len()
+    let n: u64 = s.len()
+    while p < n && (s.byte(p) == 32u8 || s.byte(p) == 9u8) { p = p + 1u64 }
+    p
+}
+
+pub fn pipe_json_str(s: str, field: str) -> str {
+    let p: u64 = sys_json_val_pos(s, field)
+    let n: u64 = s.len()
+    if p >= n || s.byte(p) != 34u8 { return "" }
+    p = p + 1u64
+    let out: str = ""
+    while p < n && s.byte(p) != 34u8 {
+        let b: u8 = s.byte(p)
+        if b == 92u8 && p + 1u64 < n {
+            out.push_byte(s.byte(p + 1u64))
+            p = p + 2u64
+        } else {
+            out.push_byte(b)
+            p = p + 1u64
+        }
+    }
+    out
+}
+
+priv fn sys_json_u64(s: str, field: str) -> u64 {
+    let p: u64 = sys_json_val_pos(s, field)
+    let n: u64 = s.len()
+    let acc: u64 = 0u64
+    while p < n {
+        let b: u8 = s.byte(p)
+        if b < 48u8 || b > 57u8 { break }
+        acc = acc * 10u64 + (b - 48u8).to_u64()
+        p = p + 1u64
+    }
+    acc
+}
+
+pub fn safe_area_css_js(payload: str) -> str {
+    let js: str = "var s=document.documentElement.style;s.setProperty('--os-inset-top','"
+    js.push_u64(sys_json_u64(payload, "top")); js.push("px');s.setProperty('--os-inset-left','")
+    js.push_u64(sys_json_u64(payload, "left")); js.push("px');s.setProperty('--os-inset-right','")
+    js.push_u64(sys_json_u64(payload, "right")); js.push("px');s.setProperty('--os-inset-bottom','")
+    js.push_u64(sys_json_u64(payload, "bottom")); js.push("px');")
+    js
+}

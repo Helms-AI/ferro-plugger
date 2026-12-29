@@ -49,22 +49,62 @@ priv fn has_unsafe_html_pattern(s: str) -> bool {
     false
 }
 
+priv fn pipe_val_idx(s: str, key: str) -> u64 {
+    let p: u64 = s.find(key)
+    let n: u64 = s.len()
+    if p >= n { return n }
+    p = p + key.len()
+    while p < n && s.byte(p) <= 32u8 { p = p + 1u64 }
+    p
+}
+
+priv fn pipe_is_blank(s: str, key: str) -> bool {
+    let p: u64 = pipe_val_idx(s, key)
+    let n: u64 = s.len()
+    if p >= n || s.byte(p) != 34u8 { return false }
+    p = p + 1u64
+    while p < n && s.byte(p) != 34u8 {
+        if s.byte(p) > 32u8 { return false }
+        p = p + 1u64
+    }
+    true
+}
+
+priv fn check_sys_err(op: str, pay: str) -> str {
+    if pipe_is_blank(pay, "\"request_id\":") { return "E_EMPTY_REQUEST_ID:" }
+    if op == "sys_sync.window_chrome" && pipe_is_blank(pay, "\"title\":") { return "E_EMPTY_TITLE:" }
+    if op == "sys_effect.register_hotkey" && pipe_is_blank(pay, "\"hotkey\":") { return "E_INVALID_HOTKEY:" }
+    if op == "sys_effect.open_external_url" {
+        let p: u64 = pipe_val_idx(pay, "\"url\":")
+        if p + 8u64 >= pay.len() || pay.byte(p) != 34u8
+            || (!match_at(pay, p + 1u64, "https://") && !match_at(pay, p + 1u64, "http://")) {
+            return "E_DENIED_URL_SCHEME:"
+        }
+    }
+    ""
+}
+
 impl GuardFilter for GuardChain {
     fn check_env(self, env: PluggerEnvelope) -> Result<PluggerEnvelope, str> {
         // Link 1: SchemaGuard
         if env.schema_version != 1u32 {
-            return Result<PluggerEnvelope, str>.Err("guard: unsupported schema_version")
+            return Result<PluggerEnvelope, str>.Err("guard:sv")
         }
         if env.contract_id.len() == 0u64 || env.op.len() == 0u64 {
-            return Result<PluggerEnvelope, str>.Err("guard: empty contract_id or op")
+            return Result<PluggerEnvelope, str>.Err("guard:id")
         }
         // Link 2: PayloadSizeGuard
         if env.payload.len() > self.max_payload_bytes {
-            return Result<PluggerEnvelope, str>.Err("guard: payload exceeds max_payload_bytes")
+            return Result<PluggerEnvelope, str>.Err("guard:sz")
         }
         // Link 3: SafeHtmlGuard
         if self.block_unsafe_html && env.op == "navigate_html" && has_unsafe_html_pattern(env.payload) {
-            return Result<PluggerEnvelope, str>.Err("guard: unsafe html rejected")
+            return Result<PluggerEnvelope, str>.Err("guard:xss")
+        }
+        // Link 4: @ferro/sys-controls@1 Guard (fast check avoids overhead on shell hot path)
+        if env.op.starts_with("sys_") {
+            let err: str = check_sys_err(env.op, env.payload)
+            if err.len() > 0u64 { return Result<PluggerEnvelope, str>.Err(err) }
         }
         Result<PluggerEnvelope, str>.Ok(env)
     }
@@ -363,7 +403,7 @@ pub fn run_guarded_pipeline<S: ShellProvider, G: GuardFilter, R: RedactorFilter,
 ) -> Result<PluggerEnvelope, str> {
     // Stage 1: Schema & RFC 3629 UTF-8 validation
     if env_in.schema_version != 1u32 || !is_valid_utf8(env_in.payload) {
-        let reason: str = "stage1: invalid schema_version or UTF-8 payload"
+        let reason: str = "stage1: invalid schema/UTF-8"
         dlq.push_dlq(reason, env_in)
         return Result<PluggerEnvelope, str>.Err(reason)
     }
@@ -434,6 +474,15 @@ pub fn run_guarded_pipeline<S: ShellProvider, G: GuardFilter, R: RedactorFilter,
         .EvalJs { .. } => {
             match shell.eval_js(clean.payload) {
                 .Ok(out) => out,
+                .Err(e) => {
+                    dlq.push_dlq(e, clean)
+                    return Result<PluggerEnvelope, str>.Err(e)
+                },
+            }
+        },
+        .SysSync { kind, .. } => {
+            match shell.sys_sync(kind, clean.payload) {
+                .Ok(ev) => shell_event_to_str(ev),
                 .Err(e) => {
                     dlq.push_dlq(e, clean)
                     return Result<PluggerEnvelope, str>.Err(e)

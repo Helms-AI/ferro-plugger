@@ -14,10 +14,11 @@
         "../../src/plugger/container.ferro",
         "../../src/plugger/tck.ferro",
         "../../src/plugger/layers/posix_host.ferro",
+        "../../src/plugger/layers/sys_css.ferro",
         "../../providers/shell_tui/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "58eb4014c8d4c3b4e87bb9dcdb0b5998e6a7c0eaf4e1c05968701ea938b9bc19"
+      "sha256": "cbbd2dd616488bd29750a9e5bace41168347166a25b7042e8d8ec959a8c3b732"
     },
     "linux-x86_64": {
       "provider_id": "shell-tui",
@@ -32,10 +33,11 @@
         "../../src/plugger/container.ferro",
         "../../src/plugger/tck.ferro",
         "../../src/plugger/layers/posix_host.ferro",
+        "../../src/plugger/layers/sys_css.ferro",
         "../../providers/shell_tui/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "58eb4014c8d4c3b4e87bb9dcdb0b5998e6a7c0eaf4e1c05968701ea938b9bc19"
+      "sha256": "cbbd2dd616488bd29750a9e5bace41168347166a25b7042e8d8ec959a8c3b732"
     },
     "linux-aarch64": {
       "provider_id": "shell-tui",
@@ -50,10 +52,11 @@
         "../../src/plugger/container.ferro",
         "../../src/plugger/tck.ferro",
         "../../src/plugger/layers/posix_host.ferro",
+        "../../src/plugger/layers/sys_css.ferro",
         "../../providers/shell_tui/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "58eb4014c8d4c3b4e87bb9dcdb0b5998e6a7c0eaf4e1c05968701ea938b9bc19"
+      "sha256": "cbbd2dd616488bd29750a9e5bace41168347166a25b7042e8d8ec959a8c3b732"
     },
     "windows-x86_64": {
       "provider_id": "shell-tui",
@@ -68,10 +71,11 @@
         "../../src/plugger/container.ferro",
         "../../src/plugger/tck.ferro",
         "../../src/plugger/layers/posix_host.ferro",
+        "../../src/plugger/layers/sys_css.ferro",
         "../../providers/shell_tui/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "58eb4014c8d4c3b4e87bb9dcdb0b5998e6a7c0eaf4e1c05968701ea938b9bc19"
+      "sha256": "cbbd2dd616488bd29750a9e5bace41168347166a25b7042e8d8ec959a8c3b732"
     }
   }
 }

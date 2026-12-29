@@ -14,13 +14,14 @@
         "../../src/plugger/container.ferro",
         "../../src/plugger/tck.ferro",
         "../../src/plugger/layers/posix_host.ferro",
+        "../../src/plugger/layers/sys_css.ferro",
         "../../providers/shell_linux_gtk4_wayland/provider.ferro"
       ],
       "link_flags": [
         "-lgtk-4",
         "-lwebkitgtk-6.0"
       ],
-      "sha256": "51ede4f5d0274eeecd7fb80174dd48a5aeb6c9b593fcc474f38a7da3cb473bb6"
+      "sha256": "db7d1ef7edfb925cc4bcef46ae154f4e2a1e1f6b4d6185130b6685509d53686c"
     },
     "linux-x86_64": {
       "provider_id": "shell-linux-gtk4-wayland",
@@ -35,13 +36,14 @@
         "../../src/plugger/container.ferro",
         "../../src/plugger/tck.ferro",
         "../../src/plugger/layers/posix_host.ferro",
+        "../../src/plugger/layers/sys_css.ferro",
         "../../providers/shell_linux_gtk4_wayland/provider.ferro"
       ],
       "link_flags": [
         "-lgtk-4",
         "-lwebkitgtk-6.0"
       ],
-      "sha256": "51ede4f5d0274eeecd7fb80174dd48a5aeb6c9b593fcc474f38a7da3cb473bb6"
+      "sha256": "db7d1ef7edfb925cc4bcef46ae154f4e2a1e1f6b4d6185130b6685509d53686c"
     }
   }
 }

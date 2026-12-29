@@ -68,6 +68,14 @@ impl ShellProvider for PlatformShell {
         Result<str, str>.Err("pure-ferro-tui does not support JavaScript evaluation")
     }
 
+    fn sys_sync(mut self, kind: str, payload: str) -> Result<ShellEvent, str> {
+        if kind == "sys_sync.window_chrome" {
+            let title: str = pipe_json_str(payload, "title")
+            if title.len() > 0u64 { self.title = title }
+        }
+        Result<ShellEvent, str>.Ok(ShellEvent.SysSynced { kind: kind, accepted: true })
+    }
+
     fn run_loop(mut self) -> u8 {
         if self.headless { return 0u8 }
         while true {

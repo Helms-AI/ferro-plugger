@@ -2,7 +2,7 @@
 namespace plugger.architect;
 
 priv fn print_architect_help() {
-    std.sys.Stdio.write_out("ferro-architect 0.2.0 (Pure-Ferro Plugger Governance CLI & MCP Server)\n\nUsage:\n  ferro-architect <command> [options]\n\nCommands:\n  analyze [--root <dir>] [--json]                       Analyze layers & LOC\n  context [<target>] [--root <dir>] [--lock <p>] [--json] Emit compact contract card\n  governance [--root <dir>] [--json]                    Run AST governance visitor (G001-G004)\n  design [--json]                                       Emit microkernel architecture card\n  plan [--lock <p>] --target <t> --provider <p> [--json] Preview provider swap\n  switch [--lock <p>] --target <t> --provider <p> [--json] Atomic swap + SHA-256 receipt\n  apply [--lock <p>] --target <t> --provider <p> [--json]  Apply planned swap\n  rollback <receipt_id> [--root <dir>] [--json]         Idempotent atomic undo\n  verify [--lock <p>] [--target <t>] [--root <dir>] [--json] Governance + ferro check\n  tck [--lock <p>] [--root <dir>] [--json]              Run @ferro/shell@1 6-check TCK\n  matrix [--root <dir>] [--json]                        Cross-build macOS/Linux/Win64/WASM32/TUI\n  mcp                                                   Run stdio JSON-RPC 2.0 MCP server\n")
+    std.sys.Stdio.write_out("ferro-architect 0.2.0 (Pure-Ferro Plugger Governance CLI & MCP Server)\n\nUsage:\n  ferro-architect <command> [options]\n\nCommands:\n  analyze [--root <dir>] [--json]                       Analyze layers & LOC\n  context [<target|template>] [--root <dir>] [--lock <p>] [--json] Emit contract card\n  governance [--root <dir>] [--json]                    Run AST governance visitor (G001-G004)\n  audit-ui [--root <dir>] [--json]                      Run G001-G004 + A001-A009 + WCAG AA\n  scaffold-template --template <t> --theme <th> --out <dir> [--json] Scaffold pure-Ferro app\n  design [--json]                                       Emit microkernel architecture card\n  plan [--lock <p>] --target <t> --provider <p> [--json] Preview provider swap\n  switch [--lock <p>] --target <t> --provider <p> [--json] Atomic swap + SHA-256 receipt\n  apply [--lock <p>] --target <t> --provider <p> [--json]  Apply planned swap\n  rollback <receipt_id> [--root <dir>] [--json]         Idempotent atomic undo\n  verify [--lock <p>] [--target <t>] [--root <dir>] [--json] Governance + ferro check\n  tck [--lock <p>] [--root <dir>] [--json]              Run @ferro/shell@1 6-check TCK\n  matrix [--root <dir>] [--json]                        Cross-build macOS/Linux/Win64/WASM32/TUI\n  mcp                                                   Run stdio JSON-RPC 2.0 MCP server\n")
 }
 
 pub fn main() -> u8 {
@@ -30,6 +30,9 @@ pub fn main() -> u8 {
     let app_p: str = ""
     let target: str = ""
     let provider: str = ""
+    let tmpl: str = ""
+    let theme: str = ""
+    let out_dir: str = ""
     let pos_arg: str = ""
     let json_mode: bool = false
 
@@ -53,6 +56,15 @@ pub fn main() -> u8 {
         } else if a == "--provider" && i + 1u64 < argc {
             i = i + 1u64
             provider = std.sys.Env.raw_arg(i)
+        } else if a == "--template" && i + 1u64 < argc {
+            i = i + 1u64
+            tmpl = std.sys.Env.raw_arg(i)
+        } else if a == "--theme" && i + 1u64 < argc {
+            i = i + 1u64
+            theme = std.sys.Env.raw_arg(i)
+        } else if a == "--out" && i + 1u64 < argc {
+            i = i + 1u64
+            out_dir = std.sys.Env.raw_arg(i)
         } else if !a.starts_with("--") && pos_arg.len() == 0u64 {
             pos_arg = a
         }
@@ -65,6 +77,8 @@ pub fn main() -> u8 {
         return cmd_context(root, ct, lock_p, json_mode)
     }
     if cmd == "governance" { return cmd_governance(root, json_mode) }
+    if cmd == "audit-ui" { return cmd_audit_ui(root, json_mode) }
+    if cmd == "scaffold-template" { return cmd_scaffold_template(tmpl, theme, out_dir, json_mode) }
     if cmd == "design" { return cmd_design(json_mode) }
     if cmd == "plan" { return cmd_plan(root, lock_p, target, provider, json_mode) }
     if cmd == "switch" || cmd == "apply" { return cmd_switch(root, lock_p, target, provider, json_mode) }

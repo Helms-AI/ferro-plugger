@@ -42,7 +42,7 @@ test "pd_01_architect_binary_size_help_and_governance_clean_under_25ms" {
     assert std.sys.Fs.exists("skills/ferro-plugger/SKILL.md")
     assert std.sys.Fs.exists("AGENTS.md")
     assert std.sys.Fs.exists("README.md")
-    assert std.sys.Fs.exists(".github/workflows/ci.yml")
+    assert std.sys.Fs.exists(".github/workflows/ferro.yml")
 
     let bin: str = pd_ensure_architect_bin()
     let sz: u64 = pd_file_size(bin)

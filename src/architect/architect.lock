@@ -12,6 +12,7 @@
         "../../src/plugger/container.ferro",
         "../../src/plugger/tck.ferro",
         "governance.ferro",
+        "templates.ferro",
         "commands.ferro",
         "mcp.ferro"
       ],
@@ -28,6 +29,7 @@
         "../../src/plugger/container.ferro",
         "../../src/plugger/tck.ferro",
         "governance.ferro",
+        "templates.ferro",
         "commands.ferro",
         "mcp.ferro"
       ],
@@ -44,6 +46,7 @@
         "../../src/plugger/container.ferro",
         "../../src/plugger/tck.ferro",
         "governance.ferro",
+        "templates.ferro",
         "commands.ferro",
         "mcp.ferro"
       ],
@@ -60,6 +63,7 @@
         "../../src/plugger/container.ferro",
         "../../src/plugger/tck.ferro",
         "governance.ferro",
+        "templates.ferro",
         "commands.ferro",
         "mcp.ferro"
       ],

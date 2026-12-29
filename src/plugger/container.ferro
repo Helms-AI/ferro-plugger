@@ -35,7 +35,7 @@ impl ContractRouter {
             }
             i = i + 1u64
         }
-        let msg: str = "router: no active route for contract "
+        let msg: str = "router: no route "
         msg.push(env.contract_id)
         Result<str, str>.Err(msg)
     }
@@ -193,6 +193,7 @@ impl PluggerKernelBuilder {
         }
         let router: ContractRouter = ContractRouter.new()
         router.register(SHELL_CONTRACT_ID, "shell")
+        router.register(sys_controls_contract_id(), "sys_controls")
         let guard: GuardChain = GuardChain {
             max_payload_bytes: self.max_payload_bytes,
             block_unsafe_html: self.block_unsafe_html,

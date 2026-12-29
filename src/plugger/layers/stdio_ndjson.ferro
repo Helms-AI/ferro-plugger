@@ -6,6 +6,7 @@ pub enum NdjsonBridgeCmd {
     Tck,
     LoadHtml { html: str },
     EvalJs { script: str },
+    SysSync { kind: str, payload: str },
     Reload,
     Close,
     Unknown { op: str },
@@ -48,6 +49,12 @@ pub fn ndjson_parse_cmd(line: str) -> NdjsonBridgeCmd {
     if op == "tck" { return NdjsonBridgeCmd.Tck }
     if op == "html" { return NdjsonBridgeCmd.LoadHtml { html: ndjson_extract_str_field(trimmed, "html") } }
     if op == "eval_js" { return NdjsonBridgeCmd.EvalJs { script: ndjson_extract_str_field(trimmed, "script") } }
+    if op == "sys_sync" {
+        return NdjsonBridgeCmd.SysSync {
+            kind: ndjson_extract_str_field(trimmed, "sync_kind"),
+            payload: ndjson_extract_str_field(trimmed, "payload"),
+        }
+    }
     if op == "reload" { return NdjsonBridgeCmd.Reload }
     if op == "close" { return NdjsonBridgeCmd.Close }
     NdjsonBridgeCmd.Unknown { op: op }
@@ -80,6 +87,15 @@ pub fn ndjson_encode_eval(script: str) -> str {
     out
 }
 
+pub fn ndjson_encode_sys_sync(sync_kind: str, payload: str) -> str {
+    let out: str = "{\"kind\":\"sys_sync\",\"sync_kind\":\""
+    plug_push_json_esc(mut out, sync_kind)
+    out.push("\",\"payload\":\"")
+    plug_push_json_esc(mut out, payload)
+    out.push("\"}\n")
+    out
+}
+
 pub fn ndjson_encode_tck(passed: u64, failed: u64) -> str {
     let out: str = "{\"kind\":\"tck\",\"ok\":"
     if failed == 0u64 { out.push("true") } else { out.push("false") }
@@ -105,6 +121,10 @@ pub fn ndjson_emit_nav(html: str) {
 
 pub fn ndjson_emit_eval(script: str) {
     platform_write_out(ndjson_encode_eval(script))
+}
+
+pub fn ndjson_emit_sys_sync(sync_kind: str, payload: str) {
+    platform_write_out(ndjson_encode_sys_sync(sync_kind, payload))
 }
 
 pub fn ndjson_emit_tck(passed: u64, failed: u64) {
@@ -136,6 +156,10 @@ pub fn ndjson_run_loop<S: ShellProvider>(mut sh: S, mut probe: S, initial_html: 
                     },
                     .EvalJs { script } => {
                         let _ = sh.eval_js(script)
+                        false
+                    },
+                    .SysSync { kind, payload } => {
+                        let _ = sh.sys_sync(kind, payload)
                         false
                     },
                     .Reload => {

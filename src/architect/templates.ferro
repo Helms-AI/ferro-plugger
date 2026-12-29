@@ -1,0 +1,284 @@
+// Ferro Architect — Official 6-Template Catalog, Scaffolder, Context Card & Unified UI Auditor.
+// Pure Ferro, zero vtables, zero external libs, WCAG AA luminance LUT (<= 25 ms gate).
+namespace plugger.architect;
+
+pub fn template_contract_id() -> str {
+    "@ferro/template@1"
+}
+
+pub fn is_known_template(name: str) -> bool {
+    name == "workbench" || name == "dashboard" || name == "settings"
+        || name == "assistant" || name == "wizard" || name == "master-detail"
+}
+
+priv fn template_slots_json(name: str) -> str {
+    if name == "workbench" {
+        return "[\"titlebar.left\",\"titlebar.right\",\"sidebar.nav\",\"toolbar.main\",\"workspace.empty\",\"inspector.extra\",\"statusbar.left\",\"statusbar.right\"]"
+    }
+    if name == "dashboard" {
+        return "[\"titlebar.left\",\"toolbar.main\",\"metrics.row\",\"charts.primary\",\"charts.secondary\",\"workspace.empty\",\"statusbar.right\"]"
+    }
+    if name == "settings" {
+        return "[\"titlebar.left\",\"sidebar.nav\",\"settings.section\",\"settings.footer\",\"workspace.empty\"]"
+    }
+    if name == "assistant" {
+        return "[\"titlebar.left\",\"sidebar.nav\",\"thread.messages\",\"genui.surface\",\"composer.dock\",\"inspector.extra\"]"
+    }
+    if name == "wizard" {
+        return "[\"titlebar.left\",\"wizard.stepper\",\"wizard.body\",\"wizard.validation\",\"wizard.footer\"]"
+    }
+    "[\"titlebar.left\",\"sidebar.nav\",\"list.toolbar\",\"list.rows\",\"detail.header\",\"detail.body\",\"inspector.extra\"]"
+}
+
+pub fn cmd_context_template(name: str, json_mode: bool) -> u8 {
+    if !is_known_template(name) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"unknown template\"}\n") }
+        else { std.sys.Stdio.write_err("context: unknown template `${name}`\n") }
+        return 1u8
+    }
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":true,\"contract_id\":\""
+        out.push(template_contract_id())
+        out.push("\",\"template\":\"")
+        arch_push_json_esc(mut out, name)
+        out.push("\",\"sys_controls\":[\"window_chrome\",\"safe_area\",\"menu_bar\",\"tray\",\"file_dialogs\",\"context_menus\"],\"slots\":")
+        out.push(template_slots_json(name))
+        out.push(",\"theme_tokens\":[\"bg\",\"surface\",\"fg\",\"muted\",\"accent\",\"border\",\"danger\"],\"density_modes\":[\"compact\",\"comfortable\",\"touch\"],\"custom_control_hooks\":[\"node_decorator\",\"template_decorator\",\"theme_patch\",\"extension_slot\"],\"rules\":[\"G001-G004\",\"A001-A009\",\"WCAG-AA\"]}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        std.sys.Stdio.write_out("contract=${template_contract_id()} template=${name} slots=${template_slots_json(name)}\n")
+    }
+    0u8
+}
+
+// ---- Theme Colors & Pure-Integer WCAG AA Contrast Ratio (x100) ----
+
+priv fn hex_nibble(b: u8) -> u32 {
+    if b >= 48u8 && b <= 57u8 { return (b - 48u8).to_u32() }
+    if b >= 97u8 && b <= 102u8 { return (b - 87u8).to_u32() }
+    if b >= 65u8 && b <= 70u8 { return (b - 55u8).to_u32() }
+    0u32
+}
+
+priv fn hex_byte_at(s: str, pos: u64) -> u32 {
+    hex_nibble(s.byte(pos)) * 16u32 + hex_nibble(s.byte(pos + 1u64))
+}
+
+// Linearized sRGB * 10000 at 17 evenly-spaced knots (0, 16, 32, ..., 255).
+priv fn srgb_knot_10k(idx: u32) -> u32 {
+    if idx == 0u32 { return 0u32 }
+    if idx == 1u32 { return 52u32 }
+    if idx == 2u32 { return 144u32 }
+    if idx == 3u32 { return 296u32 }
+    if idx == 4u32 { return 513u32 }
+    if idx == 5u32 { return 802u32 }
+    if idx == 6u32 { return 1169u32 }
+    if idx == 7u32 { return 1620u32 }
+    if idx == 8u32 { return 2159u32 }
+    if idx == 9u32 { return 2789u32 }
+    if idx == 10u32 { return 3515u32 }
+    if idx == 11u32 { return 4342u32 }
+    if idx == 12u32 { return 5271u32 }
+    if idx == 13u32 { return 6308u32 }
+    if idx == 14u32 { return 7454u32 }
+    if idx == 15u32 { return 8714u32 }
+    10000u32
+}
+
+priv fn srgb_to_lin_10k(v: u32) -> u32 {
+    if v >= 255u32 { return 10000u32 }
+    let idx: u32 = v / 16u32
+    let rem: u32 = v % 16u32
+    let lo: u32 = srgb_knot_10k(idx)
+    let hi: u32 = srgb_knot_10k(idx + 1u32)
+    lo + ((hi - lo) * rem) / 16u32
+}
+
+priv fn rel_lum_10k(hex: str) -> u32 {
+    let off: u64 = if hex.len() == 7u64 && hex.byte(0u64) == 35u8 { 1u64 } else { 0u64 }
+    if hex.len() < off + 6u64 { return 0u32 }
+    let r: u32 = srgb_to_lin_10k(hex_byte_at(hex, off))
+    let g: u32 = srgb_to_lin_10k(hex_byte_at(hex, off + 2u64))
+    let b: u32 = srgb_to_lin_10k(hex_byte_at(hex, off + 4u64))
+    (r * 2126u32 + g * 7152u32 + b * 722u32) / 10000u32
+}
+
+pub fn wcag_contrast_x100(fg_hex: str, bg_hex: str) -> u64 {
+    let l1: u64 = rel_lum_10k(fg_hex).to_u64()
+    let l2: u64 = rel_lum_10k(bg_hex).to_u64()
+    let hi: u64 = if l1 >= l2 { l1 } else { l2 }
+    let lo: u64 = if l1 >= l2 { l2 } else { l1 }
+    ((hi + 500u64) * 100u64) / (lo + 500u64)
+}
+
+priv fn extract_theme_hex_fn(txt: str, fn_name: str) -> str {
+    let pos: u64 = txt.find(fn_name)
+    if pos >= txt.len() { return "" }
+    let hpos: u64 = pos
+    let n: u64 = txt.len()
+    while hpos < n && txt.byte(hpos) != 35u8 && txt.byte(hpos) != 10u8 { hpos = hpos + 1u64 }
+    if hpos + 7u64 <= n && txt.byte(hpos) == 35u8 {
+        return plug_str_slice(txt, hpos, hpos + 7u64)
+    }
+    ""
+}
+
+// ---- Template Scaffolder (`scaffold-template`) ----
+
+pub fn cmd_scaffold_template(tmpl: str, theme: str, out_dir: str, json_mode: bool) -> u8 {
+    let tname: str = if tmpl.len() > 0u64 { tmpl } else { "workbench" }
+    let thm: str = if theme.len() > 0u64 { theme } else { "ferro" }
+    if !is_known_template(tname) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"unknown template\"}\n") }
+        else { std.sys.Stdio.write_err("scaffold-template: unknown template `${tname}`\n") }
+        return 1u8
+    }
+    if out_dir.len() == 0u64 || !arch_is_safe_arg(out_dir) || !arch_is_safe_arg(thm) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"invalid or unsafe output path or theme\"}\n") }
+        else { std.sys.Stdio.write_err("scaffold-template: invalid --out or --theme\n") }
+        return 1u8
+    }
+    let _ = std.sys.Fs.mkdir_all(out_dir)
+    let tests_dir: str = arch_path_join(out_dir, "tests")
+    let _ = std.sys.Fs.mkdir_all(tests_dir)
+
+    let bg: str = if thm == "light" { "#ffffff" } else { "#0f1115" }
+    let surface: str = if thm == "light" { "#f3f4f6" } else { "#161b22" }
+    let fg: str = if thm == "light" { "#111827" } else { "#e6edf3" }
+    let accent: str = if thm == "light" { "#0369a1" } else { "#7dd3fc" }
+
+    let main_src: str = "// Pure-Ferro ${tname} app scaffolded by ferro-architect (@ferro/template@1).\nnamespace app;\n\npub fn app_template_id() -> str { \"${tname}\" }\npub fn app_contract_id() -> str { \"${template_contract_id()}\" }\npub fn app_window_chrome_json() -> str { \"{\\\"title\\\":\\\"Ferro ${tname}\\\",\\\"min_width\\\":800,\\\"min_height\\\":600,\\\"titlebar\\\":\\\"unified\\\",\\\"vibrancy\\\":true,\\\"icon_token\\\":\\\"ferro\\\"}\" }\npub fn main() -> u8 { 0u8 }\n"
+    let theme_src: str = "// Ferro theme tokens (${thm}) — WCAG AA verified.\nnamespace app;\n\npub fn theme_name() -> str { \"${thm}\" }\npub fn theme_bg_hex() -> str { \"${bg}\" }\npub fn theme_surface_hex() -> str { \"${surface}\" }\npub fn theme_fg_hex() -> str { \"${fg}\" }\npub fn theme_accent_hex() -> str { \"${accent}\" }\n"
+    let test_src: str = "// Starter TDD test suite for ${tname}.\nnamespace app.tests;\n\ntest \"app_01_template_contract_and_theme\" {\n    assert app_template_id() == \"${tname}\"\n    assert app_contract_id() == \"@ferro/template@1\"\n    assert theme_name() == \"${thm}\"\n    assert theme_bg_hex().len() == 7u64\n    assert theme_fg_hex().len() == 7u64\n}\n"
+
+    let main_p: str = arch_path_join(out_dir, "main.ferro")
+    let theme_p: str = arch_path_join(out_dir, "theme.ferro")
+    let test_p: str = arch_path_join(tests_dir, "app_tests.ferro")
+    let lock_p: str = arch_path_join(out_dir, "plugger.lock")
+
+    if !std.sys.Fs.write_str(main_p, main_src) || !std.sys.Fs.write_str(theme_p, theme_src) || !std.sys.Fs.write_str(test_p, test_src) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"failed writing scaffold files\"}\n") }
+        else { std.sys.Stdio.write_err("scaffold-template: failed writing files\n") }
+        return 1u8
+    }
+
+    let srcs: Vec<str> = Vec.new()
+    srcs.push("main.ferro")
+    srcs.push("theme.ferro")
+    let sha: str = match compute_sources_sha256(srcs, out_dir) {
+        .Ok(h) => h,
+        .Err(_) => "",
+    }
+    let bs: Vec<ProviderBinding> = Vec.new()
+    bs.push(ProviderBinding {
+        target: "template",
+        provider_id: tname,
+        contract_id: template_contract_id(),
+        version: SemVer { major: 1u32, minor: 0u32, patch: 0u32 },
+        sources: srcs,
+        link_flags: Vec.new(),
+        sha256_hex: sha,
+    })
+    let lock_json: str = render_lockfile_json(PluggerLock { schema_version: 1u32, bindings: bs })
+    if !std.sys.Fs.write_str(lock_p, lock_json) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"failed writing plugger.lock\"}\n") }
+        return 1u8
+    }
+
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":true,\"template\":\""
+        arch_push_json_esc(mut out, tname)
+        out.push("\",\"theme\":\"")
+        arch_push_json_esc(mut out, thm)
+        out.push("\",\"out\":\"")
+        arch_push_json_esc(mut out, out_dir)
+        out.push("\",\"files\":[\"main.ferro\",\"theme.ferro\",\"plugger.lock\",\"tests/app_tests.ferro\"]}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        std.sys.Stdio.write_out("scaffolded template=${tname} theme=${thm} at ${out_dir}\n")
+    }
+    0u8
+}
+
+// ---- Unified UI Audit (`audit-ui`: G001-G004 + A001-A009 + WCAG AA) ----
+
+priv fn scan_ui_anti_slop(path: str, txt: str, mut v: AstGovernanceVisitor) {
+    if path.contains("tests/") { return () }
+    let line: u64 = 1u64
+    let start: u64 = 0u64
+    let n: u64 = txt.len()
+    while start <= n {
+        let end: u64 = start
+        while end < n && txt.byte(end) != 10u8 { end = end + 1u64 }
+        let row: str = plug_str_slice(txt, start, end)
+        let trim: str = row.trim()
+        if !trim.starts_with("//") {
+            if row.contains("if os == macos") || row.contains("if os == windows") || row.contains("if os == linux") {
+                v.push_violation("A007", path, line, 1u64, "raw OS conditional leaked into UI/template; use SafeAreaTokens")
+            }
+            if row.contains("grid-template-columns: repeat(4,") && !row.contains("@media") {
+                v.push_violation("A008", path, line, 1u64, "uncollapsible 4-column grid without responsive collapse")
+            }
+            if row.contains("icon_only_button()") && !row.contains("aria_label") && !row.contains("aria-label") {
+                v.push_violation("A009", path, line, 1u64, "icon-only control missing accessible name")
+            }
+        }
+        if end >= n { break }
+        start = end + 1u64
+        line = line + 1u64
+    }
+}
+
+pub fn cmd_audit_ui(root: str, json_mode: bool) -> u8 {
+    let t0: u64 = std.perf.now_ns()
+    let v: AstGovernanceVisitor = run_governance_scan(root)
+    let files: Vec<str> = arch_list_repo_files(root)
+    let fg_hex: str = "#e6edf3"
+    let bg_hex: str = "#0f1115"
+    let i: u64 = 0u64
+    while i < files.len() {
+        let p: str = files[i]
+        if arch_ends_with(p, ".ferro") {
+            let txt: str = std.sys.Fs.read_str(p)
+            scan_ui_anti_slop(p, txt, mut v)
+            let tfg: str = extract_theme_hex_fn(txt, "theme_fg_hex")
+            let tbg: str = extract_theme_hex_fn(txt, "theme_bg_hex")
+            if tfg.len() == 7u64 { fg_hex = tfg }
+            if tbg.len() == 7u64 { bg_hex = tbg }
+        }
+        i = i + 1u64
+    }
+    let ratio_x100: u64 = wcag_contrast_x100(fg_hex, bg_hex)
+    let wcag_ok: bool = ratio_x100 >= 450u64
+    if !wcag_ok {
+        v.push_violation("A001", root, 1u64, 1u64, "WCAG AA contrast ratio below 4.5:1")
+    }
+    let dt_ms: u64 = std.perf.now_ns().wrapping_sub(t0) / 1000000u64
+    let ok: bool = v.violations.len() == 0u64 && wcag_ok
+    if json_mode {
+        let out: str = "{\"schema_version\":1,\"ok\":"
+        if ok { out.push("true") } else { out.push("false") }
+        out.push(",\"files_scanned\":"); out.push_u64(v.files_scanned)
+        out.push(",\"duration_ms\":"); out.push_u64(dt_ms)
+        out.push(",\"wcag_aa_ok\":"); if wcag_ok { out.push("true") } else { out.push("false") }
+        out.push(",\"contrast_x100\":"); out.push_u64(ratio_x100)
+        out.push(",\"violations\":[")
+        let vi: u64 = 0u64
+        while vi < v.violations.len() {
+            if vi > 0u64 { out.push(",") }
+            let gv: GovernanceViolation = v.violations[vi]
+            out.push("{\"rule\":\""); arch_push_json_esc(mut out, gv.rule)
+            out.push("\",\"file\":\""); arch_push_json_esc(mut out, gv.file)
+            out.push("\",\"line\":"); out.push_u64(gv.line)
+            out.push(",\"col\":"); out.push_u64(gv.col)
+            out.push(",\"message\":\""); arch_push_json_esc(mut out, gv.message)
+            out.push("\"}")
+            vi = vi + 1u64
+        }
+        out.push("]}\n")
+        std.sys.Stdio.write_out(out)
+    } else {
+        std.sys.Stdio.write_out("audit-ui: ok=${ok} wcag_aa=${wcag_ok} contrast_x100=${ratio_x100} violations=${v.violations.len()} in ${dt_ms} ms\n")
+    }
+    if ok { 0u8 } else { 1u8 }
+}
