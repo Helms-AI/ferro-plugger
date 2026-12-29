@@ -203,7 +203,6 @@ test "pd_03_context_analyze_and_switch_rollback_idempotent" {
     assert std.sys.Fs.read_str(lock_p) == orig_bytes
 
     let _ = std.sys.Process.exec_sh("rm -rf '${tmp_ws}'")
-    std.sys.Stdio.write_out("ok:pd_03\n")
 }
 
 test "pd_04_mcp_stdio_jsonrpc_roundtrip" {
@@ -223,5 +222,4 @@ test "pd_04_mcp_stdio_jsonrpc_roundtrip" {
     }
     let _ = std.sys.Process.exec_sh("rm -f '${req_p}' '${resp_p}'")
     assert vrc == 0i32
-    std.sys.Stdio.write_out("ok:pd_04\n")
 }
