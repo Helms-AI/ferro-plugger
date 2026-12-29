@@ -23,7 +23,7 @@
         "-framework",
         "WebKit"
       ],
-      "sha256": "8a4aa27ce29ddde67650e8f58d2406577774458ee6c7102634fb3e1da98efd21"
+      "sha256": "00e688f539228dcae2157fbcf783721eebd8be64cf5988e31f770bd08c0292ec"
     },
     "linux-x86_64": {
       "provider_id": "shell-linux-webkitgtk",
@@ -45,7 +45,7 @@
         "-lgtk-3",
         "-lwebkit2gtk-4.1"
       ],
-      "sha256": "a5fa0d1c750ab851c853f01054ca5da7c85c31ec71635c9f838a155511aac4cc"
+      "sha256": "7fbb4b36ab99e81cd1ad15884ccaadc1e7e4dc60398fc7f5a873cd0eea68d557"
     },
     "linux-aarch64": {
       "provider_id": "shell-linux-webkitgtk",
@@ -67,7 +67,7 @@
         "-lgtk-3",
         "-lwebkit2gtk-4.1"
       ],
-      "sha256": "a5fa0d1c750ab851c853f01054ca5da7c85c31ec71635c9f838a155511aac4cc"
+      "sha256": "7fbb4b36ab99e81cd1ad15884ccaadc1e7e4dc60398fc7f5a873cd0eea68d557"
     },
     "windows-x86_64": {
       "provider_id": "shell-windows-webview2",
@@ -89,7 +89,7 @@
         "-lole32",
         "-lWebView2Loader"
       ],
-      "sha256": "518ea444f6a9e68a91acaf8d126dde7ab81a058600eb3d412a14ce8d8a89944b"
+      "sha256": "91d7455b4517da37e94e647092757e83a0b0c3078d3af18d39920c9650168297"
     },
     "wasm32": {
       "provider_id": "shell-web-wasm32",
@@ -107,7 +107,7 @@
         "../../providers/shell_web_wasm32/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "b99c804be26caa42e5b6dfd6ba01b2945c292f98fd6d1c5628a6eec39f4e874e"
+      "sha256": "591744aa3217a851b890d208112997b0ffb42918b19304026b73b995f947073f"
     }
   }
 }

@@ -69,6 +69,35 @@ test "ub_02_strict_guard_chain_still_blocks_app_script_even_when_bridge_enabled"
     let r_ok: Result<PluggerEnvelope, str> = inject_signed_ui_bridge(mut k, mut sh, script, sig)
     assert match r_ok { .Ok(_) => true, .Err(_) => false }
     assert sh.eval_count == 1u64
+
+    // Mixed-case XSS patterns MUST be blocked by BOTH GuardChain.strict and ui_bridge
+    let xss_cases: Vec<str> = Vec.new()
+    xss_cases.push("<div><ScRiPt>alert(1)</ScRiPt></div>")
+    xss_cases.push("<a href=\"JaVaScRiPt:alert(1)\">click</a>")
+    xss_cases.push("<img src=x OnErRoR=alert(1)>")
+    let xi: u64 = 0u64
+    while xi < xss_cases.len() {
+        let xr: Result<PluggerEnvelope, str> = kernel_dispatch(mut k, mut sh, ShellCommand.NavigateHtml { html: xss_cases[xi] })
+        assert match xr { .Err(_) => true, .Ok(_) => false }
+        let xp: UiBridgePatch = UiBridgePatch { schema_version: 1u32, corr_id: "x", target_id: "main", html_fragment: xss_cases[xi] }
+        assert match encode_ui_bridge_patch(xp) { .Err(e) => e.contains("E_BRIDGE_INVALID_EVENT"), .Ok(_) => false }
+        xi = xi + 1u64
+    }
+
+    // Signed micro-bridge script stays compact (<= 3584 B), covers core 120fps interactions,
+    // and passes real Node JS syntax check + __ferroApplyPatch XSS rejection!
+    assert script.len() >= 1000u64 && script.len() <= 3584u64
+    assert script.contains("data-action")
+    assert script.contains(".dg-th") && script.contains(".dg-filter") && script.contains(".dg-row")
+    assert script.contains(".ui-sl-") && script.contains(".ui-chip-") && script.contains(".ui-num-")
+    assert script.contains("aria-disabled") && script.contains("__ferroApplyPatch")
+    assert script.contains("ferroBridge")
+    let patch_test_p: str = "/tmp/fp_ub02_bridge.js"
+    assert std.sys.Fs.write_str(patch_test_p, script)
+    assert std.sys.Process.exec_sh("node --check '${patch_test_p}'") == 0i32
+    let jrc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'),vm=require('vm'); const src=fs.readFileSync('${patch_test_p}','utf8'); const el={innerHTML:'SAFE',activeElement:null,querySelectorAll:()=>[],closest:()=>null,contains:()=>false}; const doc={activeElement:null,addEventListener:()=>{},getElementById:(id)=>id==='w'?el:null,querySelector:()=>null,querySelectorAll:()=>[]}; const ctx={window:{},document:doc,JSON,String,Number,Date,Math,CustomEvent:function(n,o){this.name=n;this.detail=o&&o.detail;},dispatchEvent:()=>{}}; ctx.window=ctx; vm.runInNewContext(src,ctx); if(typeof ctx.__ferroApplyPatch!=='function') process.exit(2); const ok1=ctx.__ferroApplyPatch(JSON.stringify({schema_version:1,corr_id:'c1',target_id:'w',html_fragment:'<p>Morphed</p>'})); const bad1=ctx.__ferroApplyPatch(JSON.stringify({schema_version:1,corr_id:'c2',target_id:'w',html_fragment:'<ScRiPt>bad()</ScRiPt>'})); const bad2=ctx.__ferroApplyPatch(JSON.stringify({schema_version:2,corr_id:'c3',target_id:'w',html_fragment:'<p>No</p>'})); if(!(ok1===true && el.innerHTML==='<p>Morphed</p>' && bad1===false && bad2===false)) process.exit(3);\"")
+    let _ = std.sys.Fs.remove(patch_test_p)
+    assert jrc == 0i32
 }
 
 test "ub_03_event_parsing_all_7_kinds_adversarial_dlq_and_patch_json" {
