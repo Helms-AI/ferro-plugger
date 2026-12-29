@@ -1,0 +1,145 @@
+// Ferro Plugger — @ferro/ui-bridge@1 Opt-In Signed MVU Host Bridge TDD Suite.
+namespace plugger.tests;
+
+priv fn ub_make_container(enable_bridge: bool) -> PluggerContainer {
+    let b: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    b.with_target("macos-arm64")
+    b.with_max_payload(65536u64)
+    b.with_headless(true)
+    b.with_signed_ui_bridge(enable_bridge)
+    match b.build() {
+        .Ok(c) => c,
+        .Err(_) => PluggerContainer.empty(),
+    }
+}
+
+test "ub_01_contract_id_signature_and_default_disabled_fail_closed" {
+    assert ui_bridge_contract_id() == "@ferro/ui-bridge@1"
+
+    let script: str = signed_ui_bridge_script()
+    let sig: str = signed_ui_bridge_script_sha256()
+    assert script.len() > 0u64
+    assert sig.len() == 64u64
+    assert verify_ui_bridge_signature(script, sig)
+    assert !verify_ui_bridge_signature("${script}//tamper", sig)
+    assert !verify_ui_bridge_signature(script, "bad")
+    assert !verify_ui_bridge_signature(script, "")
+
+    // Default PluggerKernelBuilder MUST keep signed_ui_bridge == false!
+    let def_b: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    let def_k: PluggerContainer = match def_b.build() {
+        .Ok(c) => c,
+        .Err(_) => PluggerContainer.empty(),
+    }
+    assert !def_k.config.signed_ui_bridge
+
+    // Disabled bridge rejects inject, inbound event, and outbound patch with E_BRIDGE_DISABLED
+    let sh: MockShell = MockShell.new("mock-ub")
+    let valid_ev: str = "{\"schema_version\":1,\"corr_id\":\"c-1\",\"kind\":\"action\",\"target_id\":\"btn-run\",\"value\":\"ok\"}"
+    let r_inj: Result<PluggerEnvelope, str> = inject_signed_ui_bridge(mut def_k, mut sh, script, sig)
+    assert match r_inj { .Err(e) => e.contains("E_BRIDGE_DISABLED"), .Ok(_) => false }
+    let r_ev: Result<UiBridgeEvent, str> = dispatch_ui_bridge_event(mut def_k, mut sh, valid_ev, sig, script)
+    assert match r_ev { .Err(e) => e.contains("E_BRIDGE_DISABLED"), .Ok(_) => false }
+    let patch: UiBridgePatch = UiBridgePatch { schema_version: 1u32, corr_id: "c-1", target_id: "main", html_fragment: "<p>ok</p>" }
+    let r_pat: Result<PluggerEnvelope, str> = dispatch_ui_bridge_patch(mut def_k, mut sh, patch)
+    assert match r_pat { .Err(e) => e.contains("E_BRIDGE_DISABLED"), .Ok(_) => false }
+    assert def_k.dlq.len() == 3u64
+    assert format_dlq_entry_json(def_k.dlq.entries[0u64]).contains("E_BRIDGE_DISABLED")
+}
+
+test "ub_02_strict_guard_chain_still_blocks_app_script_even_when_bridge_enabled" {
+    let k: PluggerContainer = ub_make_container(true)
+    assert k.config.signed_ui_bridge
+    let sh: MockShell = MockShell.new("mock-ub-xss")
+
+    // GuardChain.strict MUST still block <script> inside NavigateHtml even with bridge enabled!
+    let xss_cmd: ShellCommand = ShellCommand.NavigateHtml { html: "<div><script>alert(1)</script></div>" }
+    let r_xss: Result<PluggerEnvelope, str> = kernel_dispatch(mut k, mut sh, xss_cmd)
+    assert match r_xss { .Err(_) => true, .Ok(_) => false }
+    assert k.dlq.len() == 1u64
+
+    // Tampered bridge script MUST fail with E_BRIDGE_BAD_SIG
+    let script: str = signed_ui_bridge_script()
+    let sig: str = signed_ui_bridge_script_sha256()
+    let r_bad_sig: Result<PluggerEnvelope, str> = inject_signed_ui_bridge(mut k, mut sh, "${script} ", sig)
+    assert match r_bad_sig { .Err(e) => e.contains("E_BRIDGE_BAD_SIG"), .Ok(_) => false }
+    assert k.dlq.len() == 2u64
+
+    // Valid signed bridge script injects cleanly via eval_js (not NavigateHtml)
+    let r_ok: Result<PluggerEnvelope, str> = inject_signed_ui_bridge(mut k, mut sh, script, sig)
+    assert match r_ok { .Ok(_) => true, .Err(_) => false }
+    assert sh.eval_count == 1u64
+}
+
+test "ub_03_event_parsing_all_7_kinds_adversarial_dlq_and_patch_json" {
+    let k: PluggerContainer = ub_make_container(true)
+    let sh: MockShell = MockShell.new("mock-ub-ev")
+    let script: str = signed_ui_bridge_script()
+    let sig: str = signed_ui_bridge_script_sha256()
+
+    // 1. All 7 canonical event kinds accepted & routed through pipeline
+    let kinds: Vec<str> = Vec.new()
+    kinds.push("action"); kinds.push("sort"); kinds.push("filter")
+    kinds.push("resize"); kinds.push("shortcut"); kinds.push("input"); kinds.push("tab")
+    let i: u64 = 0u64
+    while i < kinds.len() {
+        let ev_json: str = "{\"schema_version\":1,\"corr_id\":\"corr-${i}\",\"kind\":\"${kinds[i]}\",\"target_id\":\"node-${i}\",\"value\":\"v${i}\"}"
+        let r: Result<UiBridgeEvent, str> = dispatch_ui_bridge_event(mut k, mut sh, ev_json, sig, script)
+        assert match r {
+            .Ok(ev) => ev.schema_version == 1u32 && ev.target_id == "node-${i}" && ui_bridge_kind_to_str(ev.kind) == kinds[i],
+            .Err(_) => false,
+        }
+        i = i + 1u64
+    }
+    assert k.dlq.len() == 0u64
+    assert k.bus.count() == 7u64
+
+    // 2. Adversarial events -> E_BRIDGE_INVALID_EVENT in DLQ
+    let bad_ev_sig: Result<UiBridgeEvent, str> = dispatch_ui_bridge_event(
+        mut k,
+        mut sh,
+        "{\"schema_version\":1,\"corr_id\":\"c\",\"kind\":\"action\",\"target_id\":\"btn\",\"value\":\"x\"}",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        script,
+    )
+    assert match bad_ev_sig { .Err(e) => e.contains("E_BRIDGE_BAD_SIG"), .Ok(_) => false }
+
+    let big_val: str = ""
+    let bi: u64 = 0u64
+    while bi < 4200u64 { big_val.push("A"); bi = bi + 1u64 }
+    let bad_evs: Vec<str> = Vec.new()
+    bad_evs.push("not-json")
+    bad_evs.push("{\"schema_version\":2,\"corr_id\":\"c\",\"kind\":\"action\",\"target_id\":\"btn\",\"value\":\"x\"}")
+    bad_evs.push("{\"schema_version\":1,\"corr_id\":\"c\",\"kind\":\"bogus\",\"target_id\":\"btn\",\"value\":\"x\"}")
+    bad_evs.push("{\"schema_version\":1,\"corr_id\":\"c\",\"kind\":\"action\",\"target_id\":\"   \",\"value\":\"x\"}")
+    bad_evs.push("{\"schema_version\":1,\"corr_id\":\"c\",\"kind\":\"input\",\"target_id\":\"inp\",\"value\":\"<script>alert(1)</script>\"}")
+    bad_evs.push("{\"schema_version\":1,\"corr_id\":\"c\",\"kind\":\"input\",\"target_id\":\"inp\",\"value\":\"${big_val}\"}")
+    let ei: u64 = 0u64
+    while ei < bad_evs.len() {
+        let br: Result<UiBridgeEvent, str> = dispatch_ui_bridge_event(mut k, mut sh, bad_evs[ei], sig, script)
+        assert match br { .Err(e) => e.contains("E_BRIDGE_INVALID_EVENT"), .Ok(_) => false }
+        ei = ei + 1u64
+    }
+    assert k.dlq.len() == 7u64
+
+    // 3. Outbound UiBridgePatch valid JSON (verified by Node JSON.parse) + XSS rejection
+    let ok_patch: UiBridgePatch = UiBridgePatch {
+        schema_version: 1u32,
+        corr_id: "p-1",
+        target_id: "workspace",
+        html_fragment: "<div class=\"card\">Ready</div>",
+    }
+    let enc: str = match encode_ui_bridge_patch(ok_patch) { .Ok(s) => s, .Err(_) => "" }
+    assert std.sys.Process.exec_sh("node -e \"const j=JSON.parse(process.argv[1]); process.exit(j.schema_version===1 && j.corr_id==='p-1' && j.target_id==='workspace' && j.html_fragment.includes('Ready') ? 0 : 1)\" '${enc}'") == 0i32
+    let pr: Result<PluggerEnvelope, str> = dispatch_ui_bridge_patch(mut k, mut sh, ok_patch)
+    assert match pr { .Ok(_) => true, .Err(_) => false }
+
+    let xss_patch: UiBridgePatch = UiBridgePatch {
+        schema_version: 1u32,
+        corr_id: "p-bad",
+        target_id: "workspace",
+        html_fragment: "<script>evil()</script>",
+    }
+    assert match encode_ui_bridge_patch(xss_patch) { .Err(e) => e.contains("E_BRIDGE_INVALID_EVENT"), .Ok(_) => false }
+    assert match dispatch_ui_bridge_patch(mut k, mut sh, xss_patch) { .Err(e) => e.contains("E_BRIDGE_INVALID_EVENT"), .Ok(_) => false }
+}

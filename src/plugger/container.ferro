@@ -48,6 +48,7 @@ pub struct KernelConfig {
     pub max_payload_bytes: u64,
     pub block_unsafe_html: bool,
     pub strict_integrity: bool,
+    pub signed_ui_bridge: bool,
     pub headless: bool,
     pub audit_cap: u64,
     pub idem_cap: u64,
@@ -86,6 +87,7 @@ pub fn PluggerContainer.empty() -> PluggerContainer {
             max_payload_bytes: 0u64,
             block_unsafe_html: true,
             strict_integrity: false,
+            signed_ui_bridge: false,
             headless: true,
             audit_cap: 16u64,
             idem_cap: 16u64,
@@ -115,6 +117,7 @@ pub struct PluggerKernelBuilder {
     pub max_payload_bytes: u64,
     pub block_unsafe_html: bool,
     pub strict_integrity: bool,
+    pub signed_ui_bridge: bool,
     pub headless: bool,
     pub audit_cap: u64,
     pub idem_cap: u64,
@@ -130,6 +133,7 @@ pub fn PluggerKernelBuilder.new() -> PluggerKernelBuilder {
         max_payload_bytes: 65536u64,
         block_unsafe_html: true,
         strict_integrity: false,
+        signed_ui_bridge: false,
         headless: true,
         audit_cap: 128u64,
         idem_cap: 128u64,
@@ -155,6 +159,10 @@ impl PluggerKernelBuilder {
 
     fn with_strict_integrity(mut self, yes: bool) {
         self.strict_integrity = yes
+    }
+
+    fn with_signed_ui_bridge(mut self, yes: bool) {
+        self.signed_ui_bridge = yes
     }
 
     fn with_headless(mut self, yes: bool) {
@@ -194,6 +202,9 @@ impl PluggerKernelBuilder {
         let router: ContractRouter = ContractRouter.new()
         router.register(SHELL_CONTRACT_ID, "shell")
         router.register(sys_controls_contract_id(), "sys_controls")
+        if self.signed_ui_bridge {
+            router.register("@ferro/ui-bridge@1", "ui_bridge")
+        }
         let guard: GuardChain = GuardChain {
             max_payload_bytes: self.max_payload_bytes,
             block_unsafe_html: self.block_unsafe_html,
@@ -204,6 +215,7 @@ impl PluggerKernelBuilder {
                 max_payload_bytes: self.max_payload_bytes,
                 block_unsafe_html: self.block_unsafe_html,
                 strict_integrity: self.strict_integrity,
+                signed_ui_bridge: self.signed_ui_bridge,
                 headless: self.headless,
                 audit_cap: self.audit_cap,
                 idem_cap: self.idem_cap,
