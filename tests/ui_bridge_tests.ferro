@@ -84,14 +84,18 @@ test "ub_02_strict_guard_chain_still_blocks_app_script_even_when_bridge_enabled"
         xi = xi + 1u64
     }
 
-    // Signed micro-bridge script stays compact (<= 5120 B), covers core 120fps interactions,
+    // Signed micro-bridge script stays compact (<= 10240 B raw / ~4.4 KB gzip), covers core 120fps interactions,
     // and passes real Node JS syntax check + VM tests for theme, density, swatch, splitter & patch!
-    assert script.len() >= 1000u64 && script.len() <= 5120u64
+    assert script.len() >= 1000u64 && script.len() <= 10240u64
+    assert script.contains("__ferroBridgeLoaded")
     assert script.contains("data-action")
     assert script.contains("data-theme-switch") && script.contains("data-ferro-theme")
     assert script.contains("data-density-switch") && script.contains("data-ferro-density")
     assert script.contains(".ui-split-handle") && script.contains("pointerdown") && script.contains("pointermove") && script.contains("pointerup")
     assert script.contains("data-color-swatch") && script.contains(".ui-cpk-preview")
+    assert script.contains("data-open-cmdk") && script.contains("__ferro-cmdk")
+    assert script.contains("data-js-engine") && script.contains("data-js-run-formula") && script.contains("data-js-reduce") && script.contains("data-js-attack")
+    assert script.contains("E_JS_DENIED_API") && script.contains("js-genui-counter")
     assert script.contains(".dg-th") && script.contains(".dg-filter") && script.contains(".dg-row")
     assert script.contains(".ui-sl-") && script.contains(".ui-chip-") && script.contains(".ui-num-")
     assert script.contains("aria-disabled") && script.contains("__ferroApplyPatch")
@@ -175,4 +179,23 @@ test "ub_03_event_parsing_all_7_kinds_adversarial_dlq_and_patch_json" {
     }
     assert match encode_ui_bridge_patch(xss_patch) { .Err(e) => e.contains("E_BRIDGE_INVALID_EVENT"), .Ok(_) => false }
     assert match dispatch_ui_bridge_patch(mut k, mut sh, xss_patch) { .Err(e) => e.contains("E_BRIDGE_INVALID_EVENT"), .Ok(_) => false }
+}
+
+test "ub_04_wkuserscript_idempotency_cmdk_palette_and_js_playground" {
+    // 1. Verify WKWebView attaches WKUserScript at document end via userContentController
+    let wk_src: str = std.sys.Fs.read_str("providers/shell_macos_wkwebview/provider.ferro")
+    assert wk_src.contains("WKUserScript")
+    assert wk_src.contains("initWithSource:injectionTime:forMainFrameOnly:")
+    assert wk_src.contains("userContentController")
+    assert wk_src.contains("addUserScript:")
+
+    // 2. Verify idempotent double-load, Cmd+K palette toggle, live JS formula (162 / 90),
+    //    GenUI reducer + __ferroApplyPatch, and sandbox attack denial (E_JS_DENIED_API)
+    let script: str = signed_ui_bridge_script()
+    let p: str = "/tmp/fp_ub04_bridge.js"
+    assert std.sys.Fs.write_str(p, script)
+    assert std.sys.Process.exec_sh("node --check '${p}'") == 0i32
+    let rc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'),vm=require('vm'); const src=fs.readFileSync('${p}','utf8'); const listeners={}, created=[], byId={}; const mkCls=()=>{const s=new Set();return{contains:k=>s.has(k),add:k=>s.add(k),remove:k=>s.delete(k),toggle:(k,f)=>{if(f===undefined)f=!s.has(k);f?s.add(k):s.delete(k);return f;}};}; const mk=(tag,id)=>{const e={tag,id:id||'',innerHTML:'',textContent:'',value:'',style:{},className:'',classList:mkCls(),dataset:{},children:[],appendChild(c){this.children.push(c);if(c.id)byId[c.id]=c;return c;},insertBefore(c){this.children.unshift(c);return c;},remove(){delete byId[this.id];},focus(){},querySelector:()=>null,querySelectorAll:()=>[],getAttribute:()=>null,setAttribute:()=>{},closest:()=>null,contains:()=>false}; if(id)byId[id]=e; return e;}; const body=mk('body','b'), counter=mk('div','js-genui-counter'), fIn=mk('input','f'); fIn.value='qty * price * (100 - discount) / 100'; const qIn=mk('input','q'); qIn.value='9'; const pIn=mk('input','p'); pIn.value='20'; const dIn=mk('input','d'); dIn.value='10'; const fOut=mk('span','fo'), fUs=mk('span','fu'), dlq=mk('tbody','dlq'), dlqCnt=mk('span','dc'), stJson=mk('pre','sj'); stJson.textContent='{\\\"count\\\":1}'; const runBtn=mk('button','rb'); runBtn.closest=s=>s==='[data-js-run-formula]'?runBtn:null; const incBtn=mk('button','ib'); incBtn.getAttribute=k=>k==='data-js-reduce'?'inc':null; incBtn.closest=s=>s==='[data-js-reduce]'?incBtn:null; const atkBtn=mk('button','ab'); atkBtn.getAttribute=k=>k==='data-js-attack'?\\\"require('fs')\\\":null; atkBtn.closest=s=>s==='[data-js-attack]'?atkBtn:null; const cTot=mk('td','ct'), cRow=mk('tr','cr'); cRow.getAttribute=k=>k==='data-qty'?'4':(k==='data-price'?'25':(k==='data-discount'?'10':null)); cRow.querySelector=s=>s==='.js-calc-total'?cTot:null; const map={'[data-js-formula]':fIn,'[data-js-qty]':qIn,'[data-js-price]':pIn,'[data-js-discount]':dIn,'[data-js-formula-out]':fOut,'[data-js-formula-us]':fUs,'[data-js-dlq]':dlq,'[data-js-dlq-count]':dlqCnt,'[data-js-state-json]':stJson}; const doc={documentElement:{setAttribute:()=>{},getAttribute:()=>''},body,activeElement:null,addEventListener:(ev,fn)=>{if(listeners[ev])throw new Error('DUP');listeners[ev]=fn;},createElement:t=>{const e=mk(t);created.push(e);return e;},getElementById:id=>byId[id]||null,querySelector:s=>map[s]||null,querySelectorAll:s=>s==='[data-js-calc-row]'?[cRow]:[]}; const ctx={window:{},document:doc,JSON,String,Number,Date,Math,Function,performance:{now:()=>1},CustomEvent:function(n,o){this.name=n;this.detail=o&&o.detail;},dispatchEvent:()=>{}}; ctx.window=ctx; vm.runInNewContext(src,ctx); vm.runInNewContext(src,ctx); listeners.click({target:runBtn}); if(fOut.textContent!=='162'||cTot.textContent!=='90') process.exit(2); listeners.click({target:incBtn}); if(!stJson.textContent.includes('2')||!counter.innerHTML.includes('2')) process.exit(3); listeners.click({target:atkBtn}); if(dlq.children.length!==1||!dlq.children[0].innerHTML.includes('E_JS_DENIED_API')||dlqCnt.textContent!=='1') process.exit(4); listeners.keydown({key:'k',metaKey:true,preventDefault:()=>{}}); if(!byId['__ferro-cmdk']) process.exit(5);\"")
+    let _ = std.sys.Fs.remove(p)
+    assert rc == 0i32
 }

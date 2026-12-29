@@ -21,6 +21,8 @@ extern fn objc_msg_v_i8(obj: Ptr, sel: Ptr, a0: i8)
 @link_name("objc_msgSend")
 extern fn objc_msg_wk_init(obj: Ptr, sel: Ptr, x: f64, y: f64, w: f64, h: f64, cfg: Ptr) -> Ptr
 @link_name("objc_msgSend")
+extern fn objc_msg_us_init(obj: Ptr, sel: Ptr, src: Ptr, inj_time: i64, main_only: i8) -> Ptr
+@link_name("objc_msgSend")
 extern fn objc_msg_win_init(obj: Ptr, sel: Ptr, x: f64, y: f64, w: f64, h: f64, style: u64, backing: u64, defer_f: i8) -> Ptr
 
 priv fn ns_string_from(s: str) -> Ptr {
@@ -34,6 +36,7 @@ pub struct PlatformShell {
     pub app: Ptr,
     pub window: Ptr,
     pub webview: Ptr,
+    pub ucc: Ptr,
     pub headless: bool,
     pub is_open: bool,
     pub user_agent: str,
@@ -45,6 +48,7 @@ pub fn platform_create_shell() -> PlatformShell {
         app: Ptr.null(),
         window: Ptr.null(),
         webview: Ptr.null(),
+        ucc: Ptr.null(),
         headless: true,
         is_open: false,
         user_agent: "",
@@ -91,6 +95,7 @@ impl ShellProvider for PlatformShell {
         if cfg.is_null() {
             return Result<ShellEvent, str>.Err("macos-wkwebview: WKWebViewConfiguration init failed")
         }
+        let ucc: Ptr = objc_msg_0(cfg, sel_registerName("userContentController".as_cstr()))
 
         let s_wk_init: Ptr = sel_registerName("initWithFrame:configuration:".as_cstr())
         let wv: Ptr = objc_msg_wk_init(
@@ -126,6 +131,7 @@ impl ShellProvider for PlatformShell {
         let _ = objc_msg_2(wv, s_load, html_ns, Ptr.null())
 
         self.webview = wv
+        self.ucc = ucc
         self.headless = spec.headless
         self.user_agent = ua_str
         self.is_open = true
@@ -169,9 +175,23 @@ impl ShellProvider for PlatformShell {
     }
 
     pub fn eval_js(mut self, script: str) -> Result<str, str> {
+        let ns_script: Ptr = ns_string_from(script)
+        if !self.ucc.is_null() {
+            let us_cls: Ptr = objc_getClass("WKUserScript".as_cstr())
+            if !us_cls.is_null() {
+                let us_alloc: Ptr = objc_msg_0(us_cls, sel_registerName("alloc".as_cstr()))
+                if !us_alloc.is_null() {
+                    let s_us_init: Ptr = sel_registerName("initWithSource:injectionTime:forMainFrameOnly:".as_cstr())
+                    let us: Ptr = objc_msg_us_init(us_alloc, s_us_init, ns_script, 1i64, 1i8)
+                    if !us.is_null() {
+                        objc_msg_v1(self.ucc, sel_registerName("addUserScript:".as_cstr()), us)
+                    }
+                }
+            }
+        }
         if !self.webview.is_null() {
             let s_eval: Ptr = sel_registerName("evaluateJavaScript:completionHandler:".as_cstr())
-            let _ = objc_msg_2(self.webview, s_eval, ns_string_from(script), Ptr.null())
+            let _ = objc_msg_2(self.webview, s_eval, ns_script, Ptr.null())
         }
         Result<str, str>.Ok("dispatched")
     }
@@ -201,6 +221,7 @@ impl ShellProvider for PlatformShell {
             self.window = Ptr.null()
         }
         self.webview = Ptr.null()
+        self.ucc = Ptr.null()
         self.app = Ptr.null()
         self.is_open = false
     }
