@@ -86,6 +86,7 @@ test "pf_01_shared_layers_posix_ndjson_service_host_and_zero_duplication" {
     }
     assert !std.sys.Fs.read_str("providers/shell_macos_swiftui/provider.ferro").contains("sw_push_json_esc")
     assert !std.sys.Fs.read_str("providers/shell_tui/provider.ferro").contains("tui_strip_html")
+    std.sys.Stdio.write_out("ok:pf_01\n")
 }
 
 test "pf_02_gtk4_wayland_elf64_arches_and_zero_bleed" {
@@ -125,6 +126,7 @@ test "pf_02_gtk4_wayland_elf64_arches_and_zero_bleed" {
     let ir1: str = std.sys.Fs.read_str(a_ll)
     let _ = std.sys.Process.exec_sh("rm -f '${a_obj}' '${a_ll}' '${x_obj}' '${x_ll}'")
 
+    if rc1 != 0i32 || rc2 != 0i32 { std.sys.Stdio.write_err("FAIL pf_02 rc1=${rc1} rc2=${rc2}\n") }
     assert rc1 == 0i32 && rc2 == 0i32
     assert ft1.contains("ELF 64-bit LSB relocatable")
     assert ft2.contains("ELF 64-bit LSB relocatable")
@@ -134,6 +136,7 @@ test "pf_02_gtk4_wayland_elf64_arches_and_zero_bleed" {
     assert !ir1.contains("objc_msgSend")
     assert !ir1.contains("CreateWindowExA")
     assert !ir1.contains("dom_open")
+    std.sys.Stdio.write_out("ok:pf_02\n")
 }
 
 test "pf_03_cloudflare_worker_wasm32_validate_size_and_live_v8_exec" {
@@ -160,6 +163,7 @@ test "pf_03_cloudflare_worker_wasm32_validate_size_and_live_v8_exec" {
     let _ = std.sys.Process.exec_sh("rm -f '${w_obj}' '${w_ll}'")
 
     let rc: i32 = std.sys.Process.exec_sh("'${fbin}' build --target wasm32 --plugger examples/hello_shell/plugger.worker.lock examples/hello_shell/main.ferro --emit-llvm '${w_ll}' -o '${w_obj}' >/dev/null 2>&1")
+    if rc != 0i32 { std.sys.Stdio.write_err("FAIL pf_03 build rc=${rc}\n") }
     assert rc == 0i32
     let ir: str = std.sys.Fs.read_str(w_ll)
     assert ir.contains("define i64 @plugger_worker_boot(")
