@@ -1,7 +1,7 @@
-// Ferro Plugger — GoF Fail-Closed Builder, 6-Tier DI Container & EIP Content-Based Router.
+// Ferro Plugger — Fail-Closed Builder, 6-Tier DI Container & Content-Based Router.
 namespace plugger;
 
-// ---- EIP Content-Based Router: ContractRouter ----
+// ---- Content-Based Router: ContractRouter ----
 
 pub struct ContractRoute {
     pub contract_id: str,
@@ -108,7 +108,7 @@ pub fn PluggerContainer.empty() -> PluggerContainer {
     }
 }
 
-// ---- GoF Fail-Closed Fluent Builder ----
+// ---- Fail-Closed Fluent Builder ----
 
 pub struct PluggerKernelBuilder {
     pub target: str,

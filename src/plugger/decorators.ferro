@@ -1,4 +1,4 @@
-// Ferro Plugger — Zero-Vtable GoF Decorators: Tracing, Metrics, CircuitBreaker & BLAKE3 Memoize.
+// Ferro Plugger — Zero-Vtable Decorators: Tracing, Metrics, CircuitBreaker & BLAKE3 Memoize.
 namespace plugger;
 
 // ---- TracingDecorator ----

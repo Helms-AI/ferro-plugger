@@ -16,7 +16,7 @@ pub fn platform_has_flag(flag: str) -> bool {
 }
 
 priv fn worker_html_doc() -> str {
-    "<main><h1>Ferro Plugger Cloudflare Worker</h1><p>@ferro/shell@1 · wasm32 · 9-stage GoF+EIP kernel</p></main>"
+    "<main><h1>Ferro Plugger Cloudflare Worker</h1><p>@ferro/shell@1 · wasm32 · 9-stage guarded kernel</p></main>"
 }
 
 pub struct PlatformShell {

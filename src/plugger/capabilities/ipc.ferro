@@ -1,5 +1,5 @@
 // Ferro Plugger — @ferro/ipc@1 Inter-Process Communication Capability Seam.
-// Zero-vtable GoF Adapter / EIP Message Channel with 4 swappable OS/runtime providers.
+// Zero-vtable Adapter / Message Channel with 4 swappable OS/runtime providers.
 namespace plugger;
 
 pub const IPC_CONTRACT_ID: str = ("@ferro/ipc@1")

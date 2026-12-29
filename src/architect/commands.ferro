@@ -1,4 +1,4 @@
-// Ferro Architect — GoF MigrationCommand, ReceiptMemento & EIP Idempotent Rollback.
+// Ferro Architect — MigrationCommand, ReceiptMemento & Idempotent Rollback.
 // Implements design, plan, apply, switch, rollback, verify, tck & matrix commands.
 namespace plugger.architect;
 
@@ -72,7 +72,7 @@ pub fn resolve_ferro_compiler() -> str {
     "ferro"
 }
 
-// ---- GoF Memento: ReceiptMemento JSON Codec ----
+// ---- Memento: ReceiptMemento JSON Codec ----
 
 pub struct ReceiptMemento {
     pub receipt_id: str,
@@ -351,7 +351,7 @@ pub fn cmd_rollback(root: str, receipt_id: str, json_mode: bool) -> u8 {
             return 1u8
         },
     }
-    // EIP Idempotent Receiver: already restored byte-for-byte -> no-op success
+    // Idempotent Receiver: already restored byte-for-byte -> no-op success
     if std.sys.Fs.exists(mem.lock_path) && sha256_hex(std.sys.Fs.read_str(mem.lock_path)) == mem.before_sha256 {
         if json_mode {
             let out: str = "{\"schema_version\":1,\"ok\":true,\"receipt_id\":\""

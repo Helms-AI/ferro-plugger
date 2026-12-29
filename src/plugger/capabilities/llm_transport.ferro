@@ -1,5 +1,5 @@
 // Ferro Plugger — @ferro/llm-transport@1 Pluggable Generative UI LLM Transport Seam.
-// Zero-vtable GoF Strategy / EIP Message Endpoint with Replay, Ollama HTTP & OpenAI SSE providers.
+// Zero-vtable Strategy / Message Endpoint with Replay, Ollama HTTP & OpenAI SSE providers.
 namespace plugger;
 
 pub const LLM_TRANSPORT_CONTRACT_ID: str = ("@ferro/llm-transport@1")

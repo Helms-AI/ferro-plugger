@@ -1,4 +1,4 @@
-// Ferro Plugger — Phase B Core GoF + EIP Microkernel & @ferro/shell@1 TCK Test Suite.
+// Ferro Plugger — Phase B Core Microkernel & @ferro/shell@1 TCK Test Suite.
 namespace plugger.tests;
 
 priv struct MockShell {
