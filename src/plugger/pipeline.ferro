@@ -58,6 +58,7 @@ priv fn pipe_val_idx(s: str, key: str) -> u64 {
     p
 }
 
+@noinline
 priv fn pipe_is_blank(s: str, key: str) -> bool {
     let p: u64 = pipe_val_idx(s, key)
     let n: u64 = s.len()
@@ -70,6 +71,14 @@ priv fn pipe_is_blank(s: str, key: str) -> bool {
     true
 }
 
+priv fn skip_secret_end(s: str, i0: u64) -> u64 {
+    let n: u64 = s.len()
+    let i: u64 = i0
+    while i < n && is_secret_char(s.byte(i)) { i = i + 1u64 }
+    i
+}
+
+@noinline
 priv fn check_sys_err(op: str, pay: str) -> str {
     let rid_b: bool = pipe_is_blank(pay, "\"request_id\":")
     if op == "sys_effect.register_hotkey" {
@@ -153,16 +162,13 @@ pub fn redact_secrets_in_str(s: str) -> str {
     while i < n {
         if match_at(s, i, "Bearer ") {
             out.push("Bearer [REDACTED]")
-            i = i + 7u64
-            while i < n && is_secret_char(s.byte(i)) { i = i + 1u64 }
+            i = skip_secret_end(s, i + 7u64)
         } else if match_at(s, i, "sk-") {
             out.push("[REDACTED]")
-            i = i + 3u64
-            while i < n && is_secret_char(s.byte(i)) { i = i + 1u64 }
+            i = skip_secret_end(s, i + 3u64)
         } else if match_at(s, i, "ghp_") {
             out.push("[REDACTED]")
-            i = i + 4u64
-            while i < n && is_secret_char(s.byte(i)) { i = i + 1u64 }
+            i = skip_secret_end(s, i + 4u64)
         } else {
             out.push_byte(s.byte(i))
             i = i + 1u64
