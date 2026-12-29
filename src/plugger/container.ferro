@@ -35,7 +35,7 @@ impl ContractRouter {
             }
             i = i + 1u64
         }
-        let msg: str = "router: no active route for contract "
+        let msg: str = "router: no route "
         msg.push(env.contract_id)
         Result<str, str>.Err(msg)
     }
@@ -173,19 +173,19 @@ impl PluggerKernelBuilder {
 
     fn build(self) -> Result<PluggerContainer, str> {
         if self.target.len() == 0u64 {
-            return Result<PluggerContainer, str>.Err("builder: target cannot be empty")
+            return Result<PluggerContainer, str>.Err("b:target")
         }
         if self.max_payload_bytes == 0u64 {
-            return Result<PluggerContainer, str>.Err("builder: max_payload_bytes must be > 0")
+            return Result<PluggerContainer, str>.Err("b:max_pay")
         }
         if self.strict_integrity {
             if !self.has_lock {
-                return Result<PluggerContainer, str>.Err("builder: strict_integrity requires a lockfile")
+                return Result<PluggerContainer, str>.Err("b:lock")
             }
             match resolve_binding(self.lock, self.target) {
                 .Ok(b) => {
                     if !verify_binding_sha256(b, self.base_dir) {
-                        return Result<PluggerContainer, str>.Err("builder: lockfile SHA-256 verification failed")
+                        return Result<PluggerContainer, str>.Err("b:sha256")
                     }
                 },
                 .Err(e) => { return Result<PluggerContainer, str>.Err(e) },
@@ -193,6 +193,7 @@ impl PluggerKernelBuilder {
         }
         let router: ContractRouter = ContractRouter.new()
         router.register(SHELL_CONTRACT_ID, "shell")
+        router.register(sys_controls_contract_id(), "sys_controls")
         let guard: GuardChain = GuardChain {
             max_payload_bytes: self.max_payload_bytes,
             block_unsafe_html: self.block_unsafe_html,
@@ -240,7 +241,7 @@ pub fn kernel_dispatch<S: ShellProvider>(mut k: PluggerContainer, mut s: S, cmd:
         },
     }
     if !k.breaker.allow(t0) {
-        let e: str = "kernel: circuit breaker open"
+        let e: str = "k:cb:open"
         k.dlq.push_dlq(e, env)
         k.metrics.record(false, std.perf.now_ns().wrapping_sub(t0))
         return Result<PluggerEnvelope, str>.Err(e)

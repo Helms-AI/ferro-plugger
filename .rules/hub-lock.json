@@ -3,14 +3,14 @@
   "resolvedOrder": [
     "ferro-hub"
   ],
-  "pulledAt": "2026-12-29T18:43:16.135Z",
+  "pulledAt": "2026-12-29T19:13:48.617Z",
   "hubs": {
     "ferro-hub": {
       "direct": true,
       "via": [],
       "parents": [],
       "remote": "github:Helms-AI/ferro-rulebook-hub",
-      "commit": "00fd31e563aeb7fd1788c3a1603b7cbcc125ef76",
+      "commit": "bc6a5382a25231756143051d0b5c04f38ac76ea3",
       "packs": [
         "base",
         "plugger"
@@ -63,6 +63,30 @@
       "locked": true,
       "viaHubs": []
     },
+    "hub/ferro-hub/policies/ferro-git-safety.json": {
+      "hub": "ferro-hub",
+      "source": "policies/ferro-git-safety.json",
+      "kind": "policy",
+      "sha256": "8a5d22565e3f79662432a204a5b5aeb618da72c1ee72b342088e8500ad7bd42e",
+      "locked": true,
+      "viaHubs": []
+    },
+    "hub/ferro-hub/stacks/ferro-compiler-pitfalls.md": {
+      "hub": "ferro-hub",
+      "source": "rules/stacks/ferro-compiler-pitfalls.md",
+      "kind": "rule",
+      "sha256": "b727562c235cdbf7c97c3d09d4d1b45fb8f14abc9ce0104257bc4b8ca34332c3",
+      "locked": false,
+      "viaHubs": []
+    },
+    "hub/ferro-hub/stacks/lockfile-and-contracts.md": {
+      "hub": "ferro-hub",
+      "source": "rules/stacks/lockfile-and-contracts.md",
+      "kind": "rule",
+      "sha256": "6a17bb4af28b43556e9fe0a936e21de58db74f921115e2a214f153354c6eb2cf",
+      "locked": false,
+      "viaHubs": []
+    },
     "hub/ferro-hub/stacks/plugger.md": {
       "hub": "ferro-hub",
       "source": "rules/stacks/plugger.md",
@@ -92,6 +116,14 @@
       "source": "rules/workflows/gitflow-release.md",
       "kind": "rule",
       "sha256": "eec90165b8786f4324140ca6f2f47cda77be5c97d1536cf7e4bb65b9b9b946a6",
+      "locked": false,
+      "viaHubs": []
+    },
+    "hub/ferro-hub/workflows/new-ferro-repo.md": {
+      "hub": "ferro-hub",
+      "source": "rules/workflows/new-ferro-repo.md",
+      "kind": "rule",
+      "sha256": "df504817db541093bd1f11d89b3584f353b30d19deb3f0850b49de66902e7211",
       "locked": false,
       "viaHubs": []
     }

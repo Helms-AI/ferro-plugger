@@ -1,0 +1,272 @@
+// Ferro Plugger — Phase 4 Guarded @ferro/sys-controls@1 & ferro-architect Template Tests.
+namespace plugger.tests;
+
+priv fn ps_resolve_ferro_bin() -> str {
+    let b: str = std.sys.Env.var("FERRO_BIN")
+    if b.len() > 0u64 { return b }
+    if std.sys.Fs.exists("/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro") {
+        return "/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro"
+    }
+    "ferro"
+}
+
+priv fn ps_extract_json_str(s: str, key: str) -> str {
+    let needle: str = "\""
+    needle.push(key)
+    needle.push("\":\"")
+    let p: u64 = s.find(needle)
+    if p >= s.len() { return "" }
+    let i: u64 = p + needle.len()
+    let j: u64 = i
+    while j < s.len() && s.byte(j) != 34u8 { j = j + 1u64 }
+    plug_str_slice(s, i, j)
+}
+
+test "ps_01_sys_sync_and_sys_effect_guarded_pipeline_and_dlq_codes" {
+    assert sys_controls_contract_id() == "@ferro/sys-controls@1"
+
+    let sh: MockShell = MockShell.new("mock-sys")
+    let guard: GuardChain = GuardChain.strict(4096u64)
+    let red: RedactorChain = RedactorChain.default()
+    let audit: RingAuditTap = RingAuditTap.new(32u64)
+    let dlq: VecDeadLetterSink = VecDeadLetterSink.new()
+    let idem: IdempotentReceiver = IdempotentReceiver.new(32u64)
+    let bus: ShellEventBus = ShellEventBus.new()
+
+    // 1. Happy paths for all 6 sys_sync.* kinds
+    let kinds: Vec<str> = Vec.new()
+    let payloads: Vec<str> = Vec.new()
+    kinds.push("sys_sync.window_chrome"); payloads.push("{\"title\":\"Ferro Workbench\",\"min_width\":800,\"min_height\":600,\"titlebar\":\"unified\",\"vibrancy\":true,\"icon_token\":\"ferro\"}")
+    kinds.push("sys_sync.safe_area"); payloads.push("{\"top\":28,\"left\":78,\"right\":0,\"bottom\":0}")
+    kinds.push("sys_sync.menu_bar"); payloads.push("{\"menus\":[{\"id\":\"file\",\"title\":\"File\",\"items\":[]}]}")
+    kinds.push("sys_sync.tray"); payloads.push("{\"visible\":true,\"tooltip\":\"Ferro\",\"icon_token\":\"ferro\",\"items\":[]}")
+    kinds.push("sys_sync.file_dialogs"); payloads.push("{\"dialogs\":[{\"request_id\":\"dlg-1\",\"mode\":\"open\",\"title\":\"Open\",\"multi_select\":false,\"filters\":[]}]}")
+    kinds.push("sys_sync.context_menus"); payloads.push("{\"context_menus\":[{\"id\":\"ctx-1\",\"anchor_x\":10,\"anchor_y\":20,\"items\":[]}]}")
+
+    let i: u64 = 0u64
+    while i < kinds.len() {
+        let corr: CorrelationId = CorrelationId.mint()
+        let env: PluggerEnvelope = PluggerEnvelope {
+            schema_version: 1u32,
+            corr: corr,
+            kind: EnvelopeKind.Command,
+            contract_id: sys_controls_contract_id(),
+            op: kinds[i],
+            payload: payloads[i],
+            digest_hex: "",
+            ts_ns: 0u64,
+        }
+        let cmd: ShellCommand = ShellCommand.SysSync { kind: kinds[i], payload: payloads[i] }
+        let res: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+            mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, env, cmd
+        )
+        assert match res { .Ok(_) => true, .Err(_) => false }
+        i = i + 1u64
+    }
+    assert sh.sys_sync_count == 6u64
+    assert dlq.len() == 0u64
+
+    // 2. Idempotent replay of sys_sync.window_chrome MUST hit cache
+    let replay_corr: CorrelationId = CorrelationId.mint()
+    let r_pay: str = "{\"title\":\"Replay Win\",\"min_width\":640,\"min_height\":480,\"titlebar\":\"standard\",\"vibrancy\":false,\"icon_token\":\"ferro\"}"
+    let r_env: PluggerEnvelope = PluggerEnvelope {
+        schema_version: 1u32,
+        corr: replay_corr,
+        kind: EnvelopeKind.Command,
+        contract_id: sys_controls_contract_id(),
+        op: "sys_sync.window_chrome",
+        payload: r_pay,
+        digest_hex: "",
+        ts_ns: 0u64,
+    }
+    let r_cmd: ShellCommand = ShellCommand.SysSync { kind: "sys_sync.window_chrome", payload: r_pay }
+    let _ = run_guarded_pipeline(mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, r_env, r_cmd)
+    let _ = run_guarded_pipeline(mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, r_env, r_cmd)
+    assert sh.sys_sync_count == 7u64
+    assert idem.hits >= 1u64
+
+    // 3. Valid sys_effect.* pass through (exact ferro-ui payload schema)
+    let eff_ok_env: PluggerEnvelope = PluggerEnvelope {
+        schema_version: 1u32,
+        corr: CorrelationId.mint(),
+        kind: EnvelopeKind.Command,
+        contract_id: sys_controls_contract_id(),
+        op: "sys_effect.open_external_url",
+        payload: "{\"request_id\":\"req-url-1\",\"url\":\"https://ferro.helms.ai\"}",
+        digest_hex: "",
+        ts_ns: 0u64,
+    }
+    let r_eff: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+        mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, eff_ok_env, ShellCommand.SysSync { kind: eff_ok_env.op, payload: eff_ok_env.payload }
+    )
+    assert match r_eff { .Ok(_) => true, .Err(_) => false }
+
+    let hk_ok_env: PluggerEnvelope = PluggerEnvelope {
+        schema_version: 1u32,
+        corr: CorrelationId.mint(),
+        kind: EnvelopeKind.Command,
+        contract_id: sys_controls_contract_id(),
+        op: "sys_effect.register_hotkey",
+        payload: "{\"request_id\":\"hk-ok\",\"hotkey_id\":\"cmd-k\",\"accelerator\":\"Cmd+K\"}",
+        digest_hex: "",
+        ts_ns: 0u64,
+    }
+    assert match run_guarded_pipeline(mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, hk_ok_env, ShellCommand.SysSync { kind: hk_ok_env.op, payload: hk_ok_env.payload }) { .Ok(_) => true, .Err(_) => false }
+
+    let n_ok_env: PluggerEnvelope = PluggerEnvelope {
+        schema_version: 1u32,
+        corr: CorrelationId.mint(),
+        kind: EnvelopeKind.Command,
+        contract_id: sys_controls_contract_id(),
+        op: "sys_effect.notify",
+        payload: "{\"request_id\":\"n-ok\",\"title\":\"Build\",\"body\":\"Done\"}",
+        digest_hex: "",
+        ts_ns: 0u64,
+    }
+    assert match run_guarded_pipeline(mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, n_ok_env, ShellCommand.SysSync { kind: n_ok_env.op, payload: n_ok_env.payload }) { .Ok(_) => true, .Err(_) => false }
+
+    // 4. Adversarial DLQ rejections with exact codes from #102 / ferro-ui sys_eip.ferro
+    let bad_ops: Vec<str> = Vec.new()
+    let bad_pays: Vec<str> = Vec.new()
+    let exp_codes: Vec<str> = Vec.new()
+    bad_ops.push("sys_sync.window_chrome"); bad_pays.push("{\"title\":\"\",\"min_width\":800,\"min_height\":600}"); exp_codes.push("E_EMPTY_TITLE")
+    bad_ops.push("sys_effect.notify"); bad_pays.push("{\"request_id\":\"n1\",\"title\":\"   \",\"body\":\"hi\"}"); exp_codes.push("E_EMPTY_TITLE")
+    bad_ops.push("sys_sync.file_dialogs"); bad_pays.push("{\"dialogs\":[{\"request_id\":\"\",\"mode\":\"open\",\"title\":\"Open\"}]}"); exp_codes.push("E_EMPTY_REQUEST_ID")
+    bad_ops.push("sys_effect.clipboard_write"); bad_pays.push("{\"request_id\":\"\",\"text\":\"hi\"}"); exp_codes.push("E_EMPTY_REQUEST_ID")
+    bad_ops.push("sys_effect.open_external_url"); bad_pays.push("{\"request_id\":\"u1\",\"url\":\"javascript:alert(1)\"}"); exp_codes.push("E_DENIED_URL_SCHEME")
+    bad_ops.push("sys_effect.open_external_url"); bad_pays.push("{\"request_id\":\"u2\",\"url\":\"file:///etc/passwd\"}"); exp_codes.push("E_DENIED_URL_SCHEME")
+    bad_ops.push("sys_effect.register_hotkey"); bad_pays.push("{\"request_id\":\"hk1\",\"hotkey_id\":\"   \",\"accelerator\":\"\"}"); exp_codes.push("E_INVALID_HOTKEY")
+    bad_ops.push("sys_effect.register_hotkey"); bad_pays.push("{\"request_id\":\"hk2\",\"hotkey_id\":\"cmd-k\",\"accelerator\":\"   \"}"); exp_codes.push("E_INVALID_HOTKEY")
+    bad_ops.push("sys_effect.register_hotkey"); bad_pays.push("{\"request_id\":\"\",\"hotkey_id\":\"cmd-k\",\"accelerator\":\"Cmd+K\"}"); exp_codes.push("E_INVALID_HOTKEY")
+
+    let bi: u64 = 0u64
+    while bi < bad_ops.len() {
+        let benv: PluggerEnvelope = PluggerEnvelope {
+            schema_version: 1u32,
+            corr: CorrelationId.mint(),
+            kind: EnvelopeKind.Command,
+            contract_id: sys_controls_contract_id(),
+            op: bad_ops[bi],
+            payload: bad_pays[bi],
+            digest_hex: "",
+            ts_ns: 0u64,
+        }
+        let bres: Result<PluggerEnvelope, str> = run_guarded_pipeline(
+            mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, benv, ShellCommand.SysSync { kind: bad_ops[bi], payload: bad_pays[bi] }
+        )
+        assert match bres { .Err(_) => true, .Ok(_) => false }
+        let entry_json: str = format_dlq_entry_json(dlq.entries[bi])
+        assert entry_json.contains(exp_codes[bi])
+        assert std.sys.Process.exec_sh("node -e \"const j=JSON.parse(process.argv[1]); process.exit(j.schema_version===1 && j.code===process.argv[2] && j.contract_id==='@ferro/sys-controls@1' ? 0 : 1)\" '${entry_json}' '${exp_codes[bi]}'") == 0i32
+        bi = bi + 1u64
+    }
+    assert dlq.len() == 9u64
+
+    // 5. ContractRouter routes @ferro/sys-controls@1
+    let kb: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    kb.with_target("macos-arm64")
+    let kc: PluggerContainer = match kb.build() { .Ok(c) => c, .Err(_) => PluggerContainer.empty() }
+    let sys_route_env: PluggerEnvelope = PluggerEnvelope {
+        schema_version: 1u32,
+        corr: CorrelationId.mint(),
+        kind: EnvelopeKind.Command,
+        contract_id: sys_controls_contract_id(),
+        op: "sys_sync.safe_area",
+        payload: "{\"top\":28,\"left\":78,\"right\":0,\"bottom\":0}",
+        digest_hex: "",
+        ts_ns: 0u64,
+    }
+    assert match kc.router.route(sys_route_env) { .Ok(tag) => tag == "sys_controls", .Err(_) => false }
+}
+
+test "ps_02_swiftui_ndjson_sys_sync_codec_and_parse" {
+    let enc: str = ndjson_encode_sys_sync("sys_sync.safe_area", "{\"top\":28,\"left\":78,\"right\":0,\"bottom\":0}")
+    assert enc.contains("\"kind\":\"sys_sync\"")
+    assert enc.contains("\"sync_kind\":\"sys_sync.safe_area\"")
+    assert std.sys.Process.exec_sh("node -e \"const j=JSON.parse(process.argv[1]); process.exit(j.kind==='sys_sync' && j.sync_kind==='sys_sync.safe_area' ? 0 : 1)\" '${enc}'") == 0i32
+
+    let parsed: NdjsonBridgeCmd = ndjson_parse_cmd("{\"op\":\"sys_sync\",\"sync_kind\":\"sys_sync.window_chrome\",\"payload\":\"{\\\"title\\\":\\\"Hi\\\"}\"}")
+    assert match parsed {
+        .SysSync { kind, payload } => kind == "sys_sync.window_chrome" && payload.contains("Hi"),
+        _ => false,
+    }
+}
+
+test "ps_03_architect_scaffold_context_audit_ui_and_template_switch" {
+    let bin: str = "target/release/ferro-architect"
+    assert std.sys.Fs.exists(bin)
+
+    // 1. context <template> --json for all 6 templates (< 1500 bytes, valid JSON)
+    let tnames: Vec<str> = Vec.new()
+    tnames.push("workbench"); tnames.push("dashboard"); tnames.push("settings")
+    tnames.push("assistant"); tnames.push("wizard"); tnames.push("master-detail")
+    let ti: u64 = 0u64
+    while ti < tnames.len() {
+        let tn: str = tnames[ti]
+        let ctx: str = std.sys.Process.capture_sh("'${bin}' context '${tn}' --json")
+        assert ctx.len() > 0u64 && ctx.len() < 1500u64
+        assert std.sys.Process.exec_sh("node -e \"const j=JSON.parse(process.argv[1]); process.exit(j.schema_version===1 && j.ok===true && j.contract_id==='@ferro/template@1' && j.template===process.argv[2] && Array.isArray(j.slots) && Array.isArray(j.sys_controls) && Array.isArray(j.theme_tokens) ? 0 : 1)\" '${ctx}' '${tn}'") == 0i32
+        ti = ti + 1u64
+    }
+
+    // 2. scaffold-template --template workbench --theme ferro --out <dir> --json
+    let out_dir: str = "/tmp/fp_ps03_scaffold"
+    let _ = std.sys.Process.exec_sh("rm -rf '${out_dir}'")
+    let sc: str = std.sys.Process.capture_sh("'${bin}' scaffold-template --template workbench --theme ferro --out '${out_dir}' --json")
+    assert sc.contains("\"ok\":true")
+    assert std.sys.Fs.exists("${out_dir}/main.ferro")
+    assert std.sys.Fs.exists("${out_dir}/theme.ferro")
+    assert std.sys.Fs.exists("${out_dir}/plugger.lock")
+    assert std.sys.Fs.exists("${out_dir}/tests/app_tests.ferro")
+
+    // Unknown template fails closed
+    let bad_rc: i32 = std.sys.Process.exec_sh("'${bin}' scaffold-template --template nonexistent --theme ferro --out /tmp/fp_ps03_bad --json >/dev/null 2>&1")
+    let _ = std.sys.Process.exec_sh("rm -rf /tmp/fp_ps03_bad")
+    assert bad_rc != 0i32
+
+    // 3. audit-ui --json passes on scaffolded app (G001-G004 + A001-A009 + WCAG AA)
+    let au: str = std.sys.Process.capture_sh("'${bin}' audit-ui --root '${out_dir}' --json")
+    assert au.contains("\"schema_version\":1")
+    assert au.contains("\"ok\":true")
+    let is_ci: bool = std.sys.Env.var("CI").len() > 0u64
+    let au_max_ms: str = if is_ci { "1000" } else { "25" }
+    assert std.sys.Process.exec_sh("node -e \"const j=JSON.parse(process.argv[1]); process.exit(j.schema_version===1 && j.ok===true && j.duration_ms<=Number(process.argv[2]) && j.wcag_aa_ok===true && j.violations.length===0 ? 0 : 1)\" '${au}' '${au_max_ms}'") == 0i32
+
+    // Adversarial audit-ui catches OS leak (A007/G003) & low-contrast theme
+    assert std.sys.Fs.write_str("${out_dir}/bad_view.ferro", "namespace app;\npub fn v() -> str { \"if os == macos { icon_only_button() }\" }\n")
+    let au_bad_p: str = "/tmp/fp_ps03_audit_bad.json"
+    let au_bad_rc: i32 = std.sys.Process.exec_sh("'${bin}' audit-ui --root '${out_dir}' --json > '${au_bad_p}' 2>/dev/null")
+    let au_bad: str = std.sys.Fs.read_str(au_bad_p)
+    let _ = std.sys.Fs.remove(au_bad_p)
+    assert au_bad_rc != 0i32
+    assert au_bad.contains("\"ok\":false")
+
+    // 4. switch / rollback supports template bindings cleanly
+    let orig_tpl_lock: str = std.sys.Fs.read_str("${out_dir}/plugger.lock")
+    let sw_t: str = std.sys.Process.capture_sh("'${bin}' switch --root '${out_dir}' --lock '${out_dir}/plugger.lock' --target template --provider dashboard --json")
+    assert sw_t.contains("\"ok\":true")
+    assert sw_t.contains("\"to_provider\":\"dashboard\"")
+    assert std.sys.Fs.read_str("${out_dir}/plugger.lock").contains("dashboard")
+    let rid: str = ps_extract_json_str(sw_t, "receipt_id")
+    assert rid.len() > 0u64
+    let rb_t: str = std.sys.Process.capture_sh("'${bin}' rollback '${rid}' --root '${out_dir}' --json")
+    assert rb_t.contains("\"ok\":true")
+    assert std.sys.Fs.read_str("${out_dir}/plugger.lock") == orig_tpl_lock
+
+    let _ = std.sys.Process.exec_sh("rm -rf '${out_dir}'")
+}
+
+test "ps_04_mcp_template_tools_roundtrip" {
+    let bin: str = "target/release/ferro-architect"
+    let out_dir: str = "/tmp/fp_ps04_mcp_scaffold"
+    let req_p: str = "/tmp/fp_ps04_mcp_in.jsonl"
+    let resp_p: str = "/tmp/fp_ps04_mcp_out.jsonl"
+    let _ = std.sys.Process.exec_sh("rm -rf '${out_dir}' '${req_p}' '${resp_p}'")
+    let reqs: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"plugger_context\",\"arguments\":{\"target\":\"dashboard\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"plugger_scaffold_template\",\"arguments\":{\"template\":\"dashboard\",\"theme\":\"ferro\",\"out\":\"${out_dir}\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"plugger_audit_ui\",\"arguments\":{\"root\":\"${out_dir}\"}}}\n"
+    assert std.sys.Fs.write_str(req_p, reqs)
+    let rc: i32 = std.sys.Process.exec_sh("'${bin}' mcp < '${req_p}' > '${resp_p}'")
+    assert rc == 0i32
+    let vrc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const lines=fs.readFileSync('${resp_p}','utf8').trim().split('\\n').map(l=>JSON.parse(l)); if(lines.length!==4) process.exit(2); const names=lines[0].result.tools.map(t=>t.name); if(!names.includes('plugger_scaffold_template')||!names.includes('plugger_audit_ui')||names.length<10) process.exit(3); const c=JSON.parse(lines[1].result.content[0].text); if(c.template!=='dashboard'||c.contract_id!=='@ferro/template@1') process.exit(4); const s=JSON.parse(lines[2].result.content[0].text); if(!s.ok||s.template!=='dashboard') process.exit(5); const a=JSON.parse(lines[3].result.content[0].text); if(!a.ok||!a.wcag_aa_ok) process.exit(6);\"")
+    let _ = std.sys.Process.exec_sh("rm -rf '${out_dir}' '${req_p}' '${resp_p}'")
+    assert vrc == 0i32
+}
