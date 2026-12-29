@@ -14,11 +14,14 @@ struct FerroBridgeEvent: Decodable, Sendable {
     let html: String?
     let script: String?
     let ok: Bool?
+    let auditOk: Bool?
+    let ir: FerroIrDocumentDTO?
     let tckPassed: Int?
     let tckFailed: Int?
 
     enum CodingKeys: String, CodingKey {
-        case kind, title, width, height, html, script, ok
+        case kind, title, width, height, html, script, ok, ir
+        case auditOk = "audit_ok"
         case tckPassed = "tck_passed"
         case tckFailed = "tck_failed"
     }
@@ -26,11 +29,32 @@ struct FerroBridgeEvent: Decodable, Sendable {
 
 struct FerroBridgeCommand: Encodable, Sendable {
     let op: String
+    let id: String?
+    let actionId: String?
+    let value: String?
+    let checked: Bool?
     let html: String?
     let script: String?
 
-    init(op: String, html: String? = nil, script: String? = nil) {
+    enum CodingKeys: String, CodingKey {
+        case op, id, value, checked, html, script
+        case actionId = "action_id"
+    }
+
+    init(
+        op: String,
+        id: String? = nil,
+        actionId: String? = nil,
+        value: String? = nil,
+        checked: Bool? = nil,
+        html: String? = nil,
+        script: String? = nil
+    ) {
         self.op = op
+        self.id = id
+        self.actionId = actionId
+        self.value = value
+        self.checked = checked
         self.html = html
         self.script = script
     }
@@ -79,6 +103,8 @@ final class FerroShellModel {
 
     var windowTitle: String = "Ferro Plugger Shell"
     var connectionState: BridgeConnectionState = .idle
+    var irDocument: FerroIrDocumentDTO?
+    var ferroTheme: FerroTheme = .defaultFerro
     var htmlDocument: String = FerroShellModel.defaultPosterHTML
     var htmlRevision: Int = 0
     var pendingScript: String?
@@ -185,6 +211,22 @@ final class FerroShellModel {
         sendCommand(FerroBridgeCommand(op: "reload"))
     }
 
+    func dispatchIrAction(_ action: FerroIrAction) {
+        guard connectionState == .running else { return }
+        switch action {
+        case .button(let id, let actionId):
+            sendCommand(FerroBridgeCommand(op: "action", id: actionId, actionId: id))
+        case .toggle(let id, let actionId, let checked):
+            sendCommand(FerroBridgeCommand(op: "toggle", id: id, actionId: actionId, checked: checked))
+        case .inputChange(let id, let actionId, let value):
+            sendCommand(FerroBridgeCommand(op: "input", id: id, actionId: actionId, value: value))
+        case .selectOption(let id, let actionId, let value):
+            sendCommand(FerroBridgeCommand(op: "select", id: id, actionId: actionId, value: value))
+        case .selectNav(let id):
+            sendCommand(FerroBridgeCommand(op: "nav", id: id))
+        }
+    }
+
     func checkGovernance() {
         let binPath = architectBinaryURL.path
         let rootPath = repoRoot.path
@@ -230,6 +272,15 @@ final class FerroShellModel {
             return
         }
         switch event.kind {
+        case "render_ir":
+            if let doc = event.ir {
+                irDocument = doc
+                ferroTheme = FerroTheme(from: doc.theme)
+                if !doc.title.isEmpty {
+                    windowTitle = doc.title
+                }
+                connectionState = .running
+            }
         case "open":
             if let title = event.title, !title.isEmpty {
                 windowTitle = title
@@ -436,13 +487,20 @@ struct FerroPluggerContentView: View {
             .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 310)
         } detail: {
             VStack(spacing: 0) {
-                WebViewSurface(
-                    html: model.htmlDocument,
-                    htmlRevision: model.htmlRevision,
-                    script: model.pendingScript,
-                    jsRevision: model.jsRevision
-                )
-                .frame(minWidth: 480, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
+                if let irDocument = model.irDocument {
+                    FerroIrDocumentView(document: irDocument) { action in
+                        model.dispatchIrAction(action)
+                    }
+                    .frame(minWidth: 480, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
+                } else {
+                    WebViewSurface(
+                        html: model.htmlDocument,
+                        htmlRevision: model.htmlRevision,
+                        script: model.pendingScript,
+                        jsRevision: model.jsRevision
+                    )
+                    .frame(minWidth: 480, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
+                }
 
                 if let notice = model.statusNotice {
                     Divider()

@@ -16,5 +16,9 @@ let package = Package(
         .executableTarget(
             name: "FerroPluggerSwiftUI"
         ),
+        .testTarget(
+            name: "FerroPluggerSwiftUITests",
+            dependencies: ["FerroPluggerSwiftUI"]
+        ),
     ]
 )
