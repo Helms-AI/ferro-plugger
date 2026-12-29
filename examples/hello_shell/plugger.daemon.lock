@@ -18,7 +18,7 @@
         "../../providers/shell_daemon_service/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "9f8379aca574a99ae29ad424447308bd27ed6ae820ecb5cb6327cb2d0f9c4924"
+      "sha256": "8e62d9917b1da2d811d12849fe21d799711be81b67686b20b79895d39bc2f821"
     },
     "linux-x86_64": {
       "provider_id": "shell-daemon-service",
@@ -37,7 +37,7 @@
         "../../providers/shell_daemon_service/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "9f8379aca574a99ae29ad424447308bd27ed6ae820ecb5cb6327cb2d0f9c4924"
+      "sha256": "8e62d9917b1da2d811d12849fe21d799711be81b67686b20b79895d39bc2f821"
     },
     "linux-aarch64": {
       "provider_id": "shell-daemon-service",
@@ -56,7 +56,7 @@
         "../../providers/shell_daemon_service/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "9f8379aca574a99ae29ad424447308bd27ed6ae820ecb5cb6327cb2d0f9c4924"
+      "sha256": "8e62d9917b1da2d811d12849fe21d799711be81b67686b20b79895d39bc2f821"
     },
     "windows-x86_64": {
       "provider_id": "shell-daemon-service",
@@ -75,7 +75,7 @@
         "../../providers/shell_daemon_service/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "9f8379aca574a99ae29ad424447308bd27ed6ae820ecb5cb6327cb2d0f9c4924"
+      "sha256": "8e62d9917b1da2d811d12849fe21d799711be81b67686b20b79895d39bc2f821"
     }
   }
 }

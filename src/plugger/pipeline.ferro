@@ -71,9 +71,15 @@ priv fn pipe_is_blank(s: str, key: str) -> bool {
 }
 
 priv fn check_sys_err(op: str, pay: str) -> str {
-    if pipe_is_blank(pay, "\"request_id\":") { return "E_EMPTY_REQUEST_ID:" }
-    if op == "sys_sync.window_chrome" && pipe_is_blank(pay, "\"title\":") { return "E_EMPTY_TITLE:" }
-    if op == "sys_effect.register_hotkey" && pipe_is_blank(pay, "\"hotkey\":") { return "E_INVALID_HOTKEY:" }
+    let rid_b: bool = pipe_is_blank(pay, "\"request_id\":")
+    if op == "sys_effect.register_hotkey" {
+        if rid_b || pipe_is_blank(pay, "\"hotkey_id\":") || pipe_is_blank(pay, "\"accelerator\":") {
+            return "E_INVALID_HOTKEY:"
+        }
+        return ""
+    }
+    if rid_b { return "E_EMPTY_REQUEST_ID:" }
+    if (op == "sys_sync.window_chrome" || op == "sys_effect.notify") && pipe_is_blank(pay, "\"title\":") { return "E_EMPTY_TITLE:" }
     if op == "sys_effect.open_external_url" {
         let p: u64 = pipe_val_idx(pay, "\"url\":")
         if p + 8u64 >= pay.len() || pay.byte(p) != 34u8
@@ -403,7 +409,7 @@ pub fn run_guarded_pipeline<S: ShellProvider, G: GuardFilter, R: RedactorFilter,
 ) -> Result<PluggerEnvelope, str> {
     // Stage 1: Schema & RFC 3629 UTF-8 validation
     if env_in.schema_version != 1u32 || !is_valid_utf8(env_in.payload) {
-        let reason: str = "stage1: invalid schema/UTF-8"
+        let reason: str = "stage1:bad"
         dlq.push_dlq(reason, env_in)
         return Result<PluggerEnvelope, str>.Err(reason)
     }

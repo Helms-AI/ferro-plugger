@@ -158,7 +158,7 @@ impl CircuitBreakerDecorator {
 pub fn breaker_load_html<S: ShellProvider>(mut cb: CircuitBreakerDecorator, mut s: S, html: str) -> Result<ShellEvent, str> {
     let now: u64 = std.perf.now_ns()
     if !cb.allow(now) {
-        return Result<ShellEvent, str>.Err("circuit breaker open")
+        return Result<ShellEvent, str>.Err("cb:open")
     }
     let res: Result<ShellEvent, str> = s.load_html(html)
     match res {
@@ -171,7 +171,7 @@ pub fn breaker_load_html<S: ShellProvider>(mut cb: CircuitBreakerDecorator, mut 
 pub fn breaker_eval_js<S: ShellProvider>(mut cb: CircuitBreakerDecorator, mut s: S, script: str) -> Result<str, str> {
     let now: u64 = std.perf.now_ns()
     if !cb.allow(now) {
-        return Result<str, str>.Err("circuit breaker open")
+        return Result<str, str>.Err("cb:open")
     }
     let res: Result<str, str> = s.eval_js(script)
     match res {

@@ -18,7 +18,7 @@
         "../../providers/shell_tui/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "cbbd2dd616488bd29750a9e5bace41168347166a25b7042e8d8ec959a8c3b732"
+      "sha256": "5b373564fcbfee50afe28700f29850326b4bf86e258dca31d3b34f67cddf6af8"
     },
     "linux-x86_64": {
       "provider_id": "shell-tui",
@@ -37,7 +37,7 @@
         "../../providers/shell_tui/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "cbbd2dd616488bd29750a9e5bace41168347166a25b7042e8d8ec959a8c3b732"
+      "sha256": "5b373564fcbfee50afe28700f29850326b4bf86e258dca31d3b34f67cddf6af8"
     },
     "linux-aarch64": {
       "provider_id": "shell-tui",
@@ -56,7 +56,7 @@
         "../../providers/shell_tui/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "cbbd2dd616488bd29750a9e5bace41168347166a25b7042e8d8ec959a8c3b732"
+      "sha256": "5b373564fcbfee50afe28700f29850326b4bf86e258dca31d3b34f67cddf6af8"
     },
     "windows-x86_64": {
       "provider_id": "shell-tui",
@@ -75,7 +75,7 @@
         "../../providers/shell_tui/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "cbbd2dd616488bd29750a9e5bace41168347166a25b7042e8d8ec959a8c3b732"
+      "sha256": "5b373564fcbfee50afe28700f29850326b4bf86e258dca31d3b34f67cddf6af8"
     }
   }
 }

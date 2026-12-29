@@ -85,7 +85,7 @@ test "ps_01_sys_sync_and_sys_effect_guarded_pipeline_and_dlq_codes" {
     assert sh.sys_sync_count == 7u64
     assert idem.hits >= 1u64
 
-    // 3. Valid sys_effect.* pass through
+    // 3. Valid sys_effect.* pass through (exact ferro-ui payload schema)
     let eff_ok_env: PluggerEnvelope = PluggerEnvelope {
         schema_version: 1u32,
         corr: CorrelationId.mint(),
@@ -101,16 +101,43 @@ test "ps_01_sys_sync_and_sys_effect_guarded_pipeline_and_dlq_codes" {
     )
     assert match r_eff { .Ok(_) => true, .Err(_) => false }
 
-    // 4. Adversarial DLQ rejections with exact codes from #102
+    let hk_ok_env: PluggerEnvelope = PluggerEnvelope {
+        schema_version: 1u32,
+        corr: CorrelationId.mint(),
+        kind: EnvelopeKind.Command,
+        contract_id: sys_controls_contract_id(),
+        op: "sys_effect.register_hotkey",
+        payload: "{\"request_id\":\"hk-ok\",\"hotkey_id\":\"cmd-k\",\"accelerator\":\"Cmd+K\"}",
+        digest_hex: "",
+        ts_ns: 0u64,
+    }
+    assert match run_guarded_pipeline(mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, hk_ok_env, ShellCommand.SysSync { kind: hk_ok_env.op, payload: hk_ok_env.payload }) { .Ok(_) => true, .Err(_) => false }
+
+    let n_ok_env: PluggerEnvelope = PluggerEnvelope {
+        schema_version: 1u32,
+        corr: CorrelationId.mint(),
+        kind: EnvelopeKind.Command,
+        contract_id: sys_controls_contract_id(),
+        op: "sys_effect.notify",
+        payload: "{\"request_id\":\"n-ok\",\"title\":\"Build\",\"body\":\"Done\"}",
+        digest_hex: "",
+        ts_ns: 0u64,
+    }
+    assert match run_guarded_pipeline(mut sh, guard, red, mut audit, mut dlq, mut idem, mut bus, n_ok_env, ShellCommand.SysSync { kind: n_ok_env.op, payload: n_ok_env.payload }) { .Ok(_) => true, .Err(_) => false }
+
+    // 4. Adversarial DLQ rejections with exact codes from #102 / ferro-ui sys_eip.ferro
     let bad_ops: Vec<str> = Vec.new()
     let bad_pays: Vec<str> = Vec.new()
     let exp_codes: Vec<str> = Vec.new()
     bad_ops.push("sys_sync.window_chrome"); bad_pays.push("{\"title\":\"\",\"min_width\":800,\"min_height\":600}"); exp_codes.push("E_EMPTY_TITLE")
+    bad_ops.push("sys_effect.notify"); bad_pays.push("{\"request_id\":\"n1\",\"title\":\"   \",\"body\":\"hi\"}"); exp_codes.push("E_EMPTY_TITLE")
     bad_ops.push("sys_sync.file_dialogs"); bad_pays.push("{\"dialogs\":[{\"request_id\":\"\",\"mode\":\"open\",\"title\":\"Open\"}]}"); exp_codes.push("E_EMPTY_REQUEST_ID")
     bad_ops.push("sys_effect.clipboard_write"); bad_pays.push("{\"request_id\":\"\",\"text\":\"hi\"}"); exp_codes.push("E_EMPTY_REQUEST_ID")
     bad_ops.push("sys_effect.open_external_url"); bad_pays.push("{\"request_id\":\"u1\",\"url\":\"javascript:alert(1)\"}"); exp_codes.push("E_DENIED_URL_SCHEME")
     bad_ops.push("sys_effect.open_external_url"); bad_pays.push("{\"request_id\":\"u2\",\"url\":\"file:///etc/passwd\"}"); exp_codes.push("E_DENIED_URL_SCHEME")
-    bad_ops.push("sys_effect.register_hotkey"); bad_pays.push("{\"request_id\":\"hk1\",\"hotkey\":\"   \"}"); exp_codes.push("E_INVALID_HOTKEY")
+    bad_ops.push("sys_effect.register_hotkey"); bad_pays.push("{\"request_id\":\"hk1\",\"hotkey_id\":\"   \",\"accelerator\":\"\"}"); exp_codes.push("E_INVALID_HOTKEY")
+    bad_ops.push("sys_effect.register_hotkey"); bad_pays.push("{\"request_id\":\"hk2\",\"hotkey_id\":\"cmd-k\",\"accelerator\":\"   \"}"); exp_codes.push("E_INVALID_HOTKEY")
+    bad_ops.push("sys_effect.register_hotkey"); bad_pays.push("{\"request_id\":\"\",\"hotkey_id\":\"cmd-k\",\"accelerator\":\"Cmd+K\"}"); exp_codes.push("E_INVALID_HOTKEY")
 
     let bi: u64 = 0u64
     while bi < bad_ops.len() {
@@ -133,7 +160,7 @@ test "ps_01_sys_sync_and_sys_effect_guarded_pipeline_and_dlq_codes" {
         assert std.sys.Process.exec_sh("node -e \"const j=JSON.parse(process.argv[1]); process.exit(j.schema_version===1 && j.code===process.argv[2] && j.contract_id==='@ferro/sys-controls@1' ? 0 : 1)\" '${entry_json}' '${exp_codes[bi]}'") == 0i32
         bi = bi + 1u64
     }
-    assert dlq.len() == 6u64
+    assert dlq.len() == 9u64
 
     // 5. ContractRouter routes @ferro/sys-controls@1
     let kb: PluggerKernelBuilder = PluggerKernelBuilder.new()
