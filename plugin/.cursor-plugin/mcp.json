@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "ferro-plugger": {
+      "command": "./runtime/ferro-architect",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

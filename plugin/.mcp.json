@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "ferro-plugger": {
+      "type": "stdio",
+      "command": "/usr/bin/env",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/runtime/ferro-architect",
+        "mcp"
+      ]
+    }
+  }
+}
