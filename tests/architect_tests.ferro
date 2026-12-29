@@ -98,6 +98,31 @@ test "pd_02_governance_catches_injected_extern_with_exact_file_line_col" {
     assert g_out.contains("\"col\":5")
 }
 
+test "pd_02b_governance_exempts_rulebook_sync_mjs_only" {
+    let bin: str = pd_ensure_architect_bin()
+    let tmp_ok: str = "/tmp/fp_pd02b_ok"
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp_ok}' && mkdir -p '${tmp_ok}/.rules'")
+    assert std.sys.Fs.write_str("${tmp_ok}/.rules/sync.mjs", "export const ok = true;\n")
+    let ok_p: str = "/tmp/fp_pd02b_ok.json"
+    let rc_ok: i32 = std.sys.Process.exec_sh("'${bin}' governance --root '${tmp_ok}' --json > '${ok_p}' 2>/dev/null")
+    let ok_out: str = std.sys.Fs.read_str(ok_p)
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp_ok}' '${ok_p}'")
+    assert rc_ok == 0i32
+    assert ok_out.contains("\"ok\":true")
+
+    let tmp_bad: str = "/tmp/fp_pd02b_bad"
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp_bad}' && mkdir -p '${tmp_bad}/scripts'")
+    assert std.sys.Fs.write_str("${tmp_bad}/scripts/helper.mjs", "export const bad = true;\n")
+    let bad_p: str = "/tmp/fp_pd02b_bad.json"
+    let rc_bad: i32 = std.sys.Process.exec_sh("'${bin}' governance --root '${tmp_bad}' --json > '${bad_p}' 2>/dev/null")
+    let bad_out: str = std.sys.Fs.read_str(bad_p)
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp_bad}' '${bad_p}'")
+    assert rc_bad != 0i32
+    assert bad_out.contains("\"ok\":false")
+    assert bad_out.contains("\"rule\":\"G001\"")
+    assert bad_out.contains("scripts/helper.mjs")
+}
+
 test "pd_03_context_analyze_and_switch_rollback_idempotent" {
     let bin: str = pd_ensure_architect_bin()
 

@@ -65,19 +65,38 @@ pub fn arch_ends_with(s: str, suf: str) -> bool {
     true
 }
 
+priv fn arch_is_pruned_dir(name: str) -> bool {
+    name == ".git" || name == "target" || name == ".build"
+        || name == ".ferro-plugger" || name == "node_modules"
+        || name == ".wrangler" || name == "bin" || name == "obj"
+}
+
+priv fn arch_walk_dir(dir: str, depth: u64, mut out: Vec<str>) {
+    if depth >= 8u64 { return () }
+    let raw: str = std.sys.Fs.list_dir(dir)
+    if raw.len() == 0u64 { return () }
+    let entries: Vec<str> = raw.split("\n")
+    let has_slash: bool = arch_ends_with(dir, "/")
+    let i: u64 = 0u64
+    while i < entries.len() {
+        let name: str = entries[i].trim()
+        if name.len() > 0u64 && !arch_is_pruned_dir(name) {
+            let full: str = if has_slash { "${dir}${name}" } else { "${dir}/${name}" }
+            if std.sys.Fs.is_dir(full) {
+                arch_walk_dir(full, depth + 1u64, mut out)
+            } else {
+                out.push(full)
+            }
+        }
+        i = i + 1u64
+    }
+}
+
 pub fn arch_list_repo_files(root: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     if !arch_is_safe_arg(root) { return out }
-    let raw: str = std.sys.Process.capture_sh(
-        "find '${root}' -maxdepth 8 \\( -name .git -o -name target -o -name .build -o -name .ferro-plugger -o -name node_modules -o -name .wrangler -o -name bin -o -name obj \\) -prune -o -type f -print 2>/dev/null"
-    )
-    let lines: Vec<str> = raw.split("\n")
-    let i: u64 = 0u64
-    while i < lines.len() {
-        let ln: str = lines[i].trim()
-        if ln.len() > 0u64 { out.push(ln) }
-        i = i + 1u64
-    }
+    if !std.sys.Fs.is_dir(root) { return out }
+    arch_walk_dir(root, 0u64, mut out)
     let n: u64 = out.len()
     let si: u64 = 1u64
     while si < n {
@@ -141,6 +160,8 @@ priv fn is_forbidden_non_ferro(path: str) -> bool {
     }
     if arch_ends_with(path, ".mjs") {
         return !path.contains("templates/cloudflare-worker/")
+            && !arch_ends_with(path, "/.rules/sync.mjs")
+            && path != ".rules/sync.mjs"
     }
     if arch_ends_with(path, ".swift") || arch_ends_with(path, ".cs")
         || arch_ends_with(path, ".kt") || arch_ends_with(path, ".kts") {
