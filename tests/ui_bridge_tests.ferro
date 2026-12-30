@@ -84,20 +84,24 @@ test "ub_02_strict_guard_chain_still_blocks_app_script_even_when_bridge_enabled"
         xi = xi + 1u64
     }
 
-    // Signed micro-bridge script stays compact (<= 38912 B raw / <= 15.5 KB gzip), covers full Studio 120fps interactions,
-    // and passes real Node JS syntax check + VM tests for theme, density, swatch, splitter & patch!
-    assert script.len() >= 1000u64 && script.len() <= 38912u64
-    assert script.contains("__ferroBridgeLoaded")
+    // Signed core micro-bridge stays lean (<= 35000 B raw / <= 14500 B gzip), covers full Studio 120fps shell interactions,
+    // and plugs in the independently signed Studio JS-Lab extension via window.__ferroBridge!
+    let lab: str = signed_studio_lab_bridge_script()
+    let lab_sig: str = signed_studio_lab_bridge_script_sha256()
+    assert script.len() >= 1000u64 && script.len() <= 35000u64
+    assert lab.len() >= 1000u64 && lab.len() <= 6144u64
+    assert lab_sig.len() == 64u64 && lab_sig != sig
+    assert script.contains("__ferroBridgeLoaded") && script.contains("__ferroBridge")
     assert script.contains("data-action")
     assert script.contains("data-theme-switch") && script.contains("data-ferro-theme")
     assert script.contains("data-density-switch") && script.contains("data-ferro-density")
     assert script.contains(".ui-split-handle") && script.contains("pointerdown") && script.contains("pointermove") && script.contains("pointerup")
     assert script.contains("data-color-swatch") && script.contains(".ui-cpk-preview")
     assert script.contains("data-open-cmdk") && script.contains("__ferro-cmdk")
-    assert script.contains("data-js-engine") && script.contains("data-js-run-formula") && script.contains("data-js-reduce") && script.contains("data-js-attack")
-    assert script.contains("data-feed-scope") && script.contains("data-feed-out") && script.contains("data-feed-in") && script.contains("data-js-run-reactive")
+    assert lab.contains("data-js-engine") && lab.contains("data-js-run-formula") && lab.contains("data-js-reduce") && lab.contains("data-js-attack")
+    assert script.contains("data-feed-scope") && script.contains("data-feed-out") && script.contains("data-feed-in") && lab.contains("data-js-run-reactive")
     assert script.contains("--ui-bg-surface") && script.contains("--ui-border-subtle") && script.contains("--ui-text-primary")
-    assert script.contains("E_JS_DENIED_API") && script.contains("js-genui-counter")
+    assert lab.contains("E_JS_DENIED_API") && lab.contains("js-genui-counter")
     assert script.contains(".dg-th") && script.contains(".dg-filter") && script.contains(".dg-row")
     assert script.contains(".ui-sl-") && script.contains(".ui-chip-") && script.contains(".ui-num-")
     assert script.contains("aria-disabled") && script.contains("__ferroApplyPatch")
@@ -193,7 +197,7 @@ test "ub_04_wkuserscript_idempotency_cmdk_palette_and_js_playground" {
 
     // 2. Verify idempotent double-load, Cmd+K palette toggle, live JS formula (162 / 90),
     //    GenUI reducer + __ferroApplyPatch, and sandbox attack denial (E_JS_DENIED_API)
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_studio_lab_bridge_script()}"
     let p: str = "/tmp/fp_ub04_bridge.js"
     assert std.sys.Fs.write_str(p, script)
     assert std.sys.Process.exec_sh("node --check '${p}'") == 0i32
@@ -202,7 +206,7 @@ test "ub_04_wkuserscript_idempotency_cmdk_palette_and_js_playground" {
 }
 
 test "ub_05_reactive_feed_bus_scope_isolation_and_cmdk_tokens" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_studio_lab_bridge_script()}"
     assert script.contains("--ui-bg-surface") && script.contains("--ui-border-subtle") && script.contains("--ui-text-primary")
     let p: str = "/tmp/fp_ub05_bridge.js"
     assert std.sys.Fs.write_str(p, script)
@@ -213,12 +217,13 @@ test "ub_05_reactive_feed_bus_scope_isolation_and_cmdk_tokens" {
 
 test "ub_06_full_studio_interactions_nav_duallist_kanban_chat_presets_and_tips" {
     let script: str = signed_ui_bridge_script()
+    let lab: str = signed_studio_lab_bridge_script()
     assert script.contains("__ferro-bridge-css")
     assert script.contains(".ui-nav-item") && script.contains(".ui-transfer") && script.contains(".kb-card")
-    assert script.contains(".ui-composer") && script.contains(".ui-chat") && script.contains("data-js-reactive-preset")
+    assert script.contains(".ui-composer") && script.contains(".ui-chat") && lab.contains("data-js-reactive-preset")
     assert script.contains("data-drawer-open") && script.contains("data-drawer-close")
     assert script.contains(".ui-callout") && script.contains("diff.file") && script.contains("notif.filter")
-    assert script.contains("data-js-store-op") && script.contains("data-js-pipe-run")
+    assert lab.contains("data-js-store-op") && lab.contains("data-js-pipe-run")
     assert script.contains("data-split-axis") && script.contains("data-rail-item") && script.contains("data-pane-toggle")
     assert script.contains("data-dock-tab") && script.contains("data-dock-close") && script.contains("data-dock-add") && script.contains("data-dock-max")
     assert script.contains("data-mdi-win") && script.contains("data-mdi-drag") && script.contains("data-mdi-min") && script.contains("data-mdi-close")
@@ -238,7 +243,7 @@ test "ub_06_full_studio_interactions_nav_duallist_kanban_chat_presets_and_tips" 
     assert script.contains("__ferro-tip") && script.contains("__ferro-toast")
     let p: str = "/tmp/fp_ub06_bridge.js"
     let rp: str = "/tmp/fp_ub06_runner.js"
-    assert std.sys.Fs.write_str(p, script)
+    assert std.sys.Fs.write_str(p, "${script}\n${lab}")
     assert std.sys.Fs.write_str(rp, "const fs=require('fs'),vm=require('vm');\nconst src=fs.readFileSync(process.argv[2],'utf8');\nconst listeners={}, byId={};\nconst mkCls=(init=[])=>{const s=new Set(init);return{contains:k=>s.has(k),add:k=>s.add(k),remove:k=>s.delete(k),toggle:(k,f)=>{if(f===undefined)f=!s.has(k);f?s.add(k):s.delete(k);return f;}};};\nconst mk=(tag,id,attrs={},cls=[])=>{const e={tag,id:id||'',type:attrs.type||'',value:attrs.value||'',checked:!!attrs.checked,disabled:false,hidden:false,innerHTML:'',textContent:attrs.text||'',style:{_p:{},setProperty(k,v){this._p[k]=v;}},className:cls.join(' '),classList:mkCls(cls),dataset:{},children:[],parentElement:null,closest(s){let n=this;while(n){if(n._m&&n._m(s))return n;n=n.parentElement;}return null;},appendChild(c){if(c.parentElement){const i=c.parentElement.children.indexOf(c);if(i>=0)c.parentElement.children.splice(i,1);}c.parentElement=this;this.children.push(c);if(c.id)byId[c.id]=c;return c;},remove(){if(this.parentElement){const i=this.parentElement.children.indexOf(this);if(i>=0)this.parentElement.children.splice(i,1);this.parentElement=null;}if(this.id)delete byId[this.id];},focus(){},scrollIntoView(){this._scr=1;},scrollTo(){this._scr=1;},getAttribute(k){return Object.prototype.hasOwnProperty.call(attrs,k)?attrs[k]:null;},setAttribute(k,v){attrs[k]=v;},querySelector(s){return this.querySelectorAll(s)[0]||null;},querySelectorAll(s){const out=[];const walk=n=>{for(const c of n.children){if(c._m&&c._m(s))out.push(c);walk(c);}};walk(this);return out;},contains:()=>false};if(id)byId[id]=e;return e;};\nconst match1=(el,p)=>{p=p.trim();if(!p)return false;if(p==='*')return true;const parts=p.split(/\\s+/);if(parts.length>1){if(!match1(el,parts[parts.length-1]))return false;let anc=el.parentElement;for(let i=parts.length-2;i>=0;i--){while(anc&&!match1(anc,parts[i]))anc=anc.parentElement;if(!anc)return false;anc=anc.parentElement;}return true;}if(p.startsWith('#'))return el.id===p.slice(1);if(p.includes('[')&&p.endsWith(']')){const br=p.indexOf('[');if(br>0&&!match1(el,p.slice(0,br)))return false;const m=p.slice(br+1,-1).match(/^([^=]+)(?:=\"([^\"]*)\")?$/);if(!m)return false;const v=el.getAttribute(m[1]);return m[2]!==undefined?v===m[2]:v!==null;}if(p.startsWith('.'))return p.slice(1).split('.').every(c=>el.classList.contains(c));return el.tag===p;};\nconst wire=e=>{e._m=s=>s.split(',').some(p=>match1(e,p));return e;};\nconst head=wire(mk('head','h')),body=wire(mk('body','b'));\nconst split=wire(mk('div','sp',{},['ui-split'])),nav=wire(mk('div','nv',{},['ui-nav'])),n0=wire(mk('div','n0',{text:'All Controls'},['ui-nav-item','active'])),n1=wire(mk('div','n1',{text:'Metrics'},['ui-nav-item'])),ctr=wire(mk('div','ct',{},['ui-center'])),sec0=wire(mk('div','s0',{text:'Intro'})),sec1=wire(mk('section','s1',{text:'Metrics Panel'}));\nnav.appendChild(n0);nav.appendChild(n1);ctr.appendChild(sec0);ctr.appendChild(sec1);split.appendChild(nav);split.appendChild(ctr);body.appendChild(split);\nconst dg=wire(mk('div','dg',{},['ui-dg'])),row0=wire(mk('div','dr0',{},['dg-row'])),row1=wire(mk('div','dr1',{},['dg-row'])),selbar=wire(mk('div','sb',{},['ui-selbar'])),sbCnt=wire(mk('span','sbc',{text:'0 rows selected'},['sb-cnt'])),clrBtn=wire(mk('button','clr',{'data-action':'clear_sel',text:'Clear'}));\nselbar.appendChild(sbCnt);selbar.appendChild(clrBtn);dg.appendChild(row0);dg.appendChild(row1);body.appendChild(selbar);body.appendChild(dg);\nconst pg=wire(mk('div','pg',{},['dg-pager'])),pgCur=wire(mk('span','pgc',{text:'1 / 10'},['dg-pg-cur'])),pgRng=wire(mk('span','pgr',{text:'1–4 of 40 rows'},['dg-pager-range'])),pgNext=wire(mk('button','pgn',{text:'›'},['dg-pg-btn']));\npg.appendChild(pgCur);pg.appendChild(pgRng);pg.appendChild(pgNext);body.appendChild(pg);\nconst tr=wire(mk('div','tr',{},['ui-transfer'])),pL=wire(mk('div','pL',{},['ui-tr-pane'])),hL=wire(mk('div','hL',{},['ui-tr-hdr'])),cL=wire(mk('span','cL',{text:'2'},['dg-num'])),lL=wire(mk('div','lL',{},['ui-tr-list'])),it1=wire(mk('div','i1',{text:'Alpha'},['ui-tr-item'])),it2=wire(mk('div','i2',{text:'Beta'},['ui-tr-item'])),btns=wire(mk('div','tb',{},['ui-tr-btns'])),mvR=wire(mk('button','mvR',{text:'›'})),pR=wire(mk('div','pR',{},['ui-tr-pane'])),hR=wire(mk('div','hR',{},['ui-tr-hdr'])),cR=wire(mk('span','cR',{text:'2'},['dg-num'])),lR=wire(mk('div','lR',{},['ui-tr-list'])),it3=wire(mk('div','i3',{text:'Gamma'},['ui-tr-item'])),it4=wire(mk('div','i4',{text:'Delta'},['ui-tr-item']));\nhL.appendChild(cL);lL.appendChild(it1);lL.appendChild(it2);pL.appendChild(hL);pL.appendChild(lL);btns.appendChild(mvR);hR.appendChild(cR);lR.appendChild(it3);lR.appendChild(it4);pR.appendChild(hR);pR.appendChild(lR);tr.appendChild(pL);tr.appendChild(btns);tr.appendChild(pR);body.appendChild(tr);\nconst kb=wire(mk('div','kb',{},['kb-board'])),kc0=wire(mk('div','kc0',{},['kb-col'])),kw0=wire(mk('span','kw0',{text:'1 / 3'},['kb-wip'])),kcs0=wire(mk('div','kcs0',{},['kb-cards'])),card=wire(mk('div','kcd',{text:'Task'},['kb-card'])),kc1=wire(mk('div','kc1',{},['kb-col'])),kw1=wire(mk('span','kw1',{text:'0 / 3'},['kb-wip'])),kcs1=wire(mk('div','kcs1',{},['kb-cards']));\nkcs0.appendChild(card);kc0.appendChild(kw0);kc0.appendChild(kcs0);kc1.appendChild(kw1);kc1.appendChild(kcs1);kb.appendChild(kc0);kb.appendChild(kc1);body.appendChild(kb);\nconst chat=wire(mk('div','ch',{},['ui-chat'])),cmp=wire(mk('div','cp',{},['ui-composer'])),cin=wire(mk('textarea','cin',{value:'2 + 2'},['ui-comp-in'])),sbtn=wire(mk('button','sbtn',{text:'Send'}));\ncmp.appendChild(cin);cmp.appendChild(sbtn);body.appendChild(chat);body.appendChild(cmp);\nconst rEx=wire(mk('input','rex',{'data-js-reactive-expr':'1',value:''})),rRad=wire(mk('input','rrd',{'data-js-radius':'1',value:'24'})),rOut=wire(mk('span','rou',{'data-js-reactive-out':'1'})),rPre=wire(mk('button','rpr',{'data-js-reactive-preset':'clamp(radius, 2, 16)',text:'clamp(radius, 2, 16)'}));\nbody.appendChild(rEx);body.appendChild(rRad);body.appendChild(rOut);body.appendChild(rPre);\nconst tipEl=wire(mk('div','tip',{'data-tip':'p50: 12 ms'}));body.appendChild(tipEl);\nconst actBtn=wire(mk('button','ab',{'data-action':'ping',text:'Ping Host'}));body.appendChild(actBtn);\nconst doc={head,body,documentElement:{setAttribute:()=>{},getAttribute:()=>'ferro'},activeElement:null,addEventListener:(ev,fn)=>{listeners[ev]=fn;},createElement:t=>wire(mk(t)),getElementById:id=>byId[id]||null,querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s)};\nconst ctx={window:{},document:doc,JSON,String,Number,Date,Math,Function,WeakMap,performance:{now:()=>1},setTimeout:()=>{},CustomEvent:function(n,o){this.name=n;this.detail=o&&o.detail;},dispatchEvent:()=>{}};ctx.window=ctx;\nvm.runInNewContext(src,ctx);\nlisteners.click({target:n1});if(!n1.classList.contains('active')||n0.classList.contains('active')||!sec1._scr)process.exit(2);\nlisteners.click({target:row0});if(!row0.classList.contains('is-selected')||!sbCnt.textContent.includes('1 row selected'))process.exit(3);\nlisteners.click({target:clrBtn});if(row0.classList.contains('is-selected')||!sbCnt.textContent.includes('0 rows'))process.exit(4);\nlisteners.click({target:pgNext});if(!pgCur.textContent.startsWith('2 / 10')||!pgRng.textContent.startsWith('5'))process.exit(5);\nlisteners.click({target:it1});listeners.click({target:mvR});if(cL.textContent!=='1'||cR.textContent!=='3')process.exit(6);\nlisteners.click({target:card});if(kw0.textContent!=='0 / 3'||kw1.textContent!=='1 / 3')process.exit(7);\nlisteners.click({target:sbtn});if(chat.children.length!==2||!chat.children[1].innerHTML.includes('4'))process.exit(8);\nlisteners.click({target:rPre});if(rEx.value!=='clamp(radius, 2, 16)'||rOut.textContent!=='16')process.exit(9);\nlisteners.pointermove({target:tipEl,clientX:100,clientY:120});if(!byId['__ferro-tip']||byId['__ferro-tip'].textContent!=='p50: 12 ms')process.exit(10);\nlisteners.click({target:actBtn});if(!byId['__ferro-toast']||!byId['__ferro-toast'].children.length)process.exit(11);\n")
     assert std.sys.Process.exec_sh("node --check '${p}'") == 0i32
     let rc: i32 = std.sys.Process.exec_sh("node '${rp}' '${p}'")
@@ -261,7 +266,7 @@ test "ub_07_drawer_callout_filetreediff_and_notif_filters" {
 }
 
 test "ub_08_store_timetravel_pipeline_shortcircuit_and_tagpicker" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_studio_lab_bridge_script()}"
     let p: str = "/tmp/fp_ub08_bridge.js"
     let rp: str = "/tmp/fp_ub08_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -399,6 +404,39 @@ test "ub_18_navshell_carddeck_and_pinframe" {
     assert std.sys.Process.exec_sh("node --check '${p}'") == 0i32
     let rc: i32 = std.sys.Process.exec_sh("node '${rp}' '${p}'")
     let _ = std.sys.Fs.remove(p)
+    let _ = std.sys.Fs.remove(rp)
+    assert rc == 0i32
+}
+
+test "ub_19_pluggable_studio_lab_bridge" {
+    let core: str = signed_ui_bridge_script()
+    let core_sig: str = signed_ui_bridge_script_sha256()
+    let lab: str = signed_studio_lab_bridge_script()
+    let lab_sig: str = signed_studio_lab_bridge_script_sha256()
+    // 1. Lean core: <= 35000 B raw, zero lab demo handlers leaking into core, independent 64-hex SHA-256 digests
+    assert core.len() <= 35000u64 && lab.len() <= 6144u64
+    assert core_sig.len() == 64u64 && lab_sig.len() == 64u64 && core_sig != lab_sig
+    assert core.contains("__ferroBridge") && !core.contains("data-js-") && !core.contains("E_JS_DENIED_API")
+    assert lab.contains("__ferroLabLoaded") && lab.contains("data-js-store-op") && lab.contains("data-js-pipe-run") && lab.contains("data-js-run-reactive")
+    // 2. Injecting lab through PluggerKernel rejects bad SHA-256 and accepts matching SHA-256
+    let k: PluggerContainer = ub_make_container(true)
+    let sh: MockShell = MockShell.new("mock-ub-lab")
+    assert match inject_signed_ui_bridge(mut k, mut sh, core, core_sig) { .Ok(_) => true, .Err(_) => false }
+    assert match inject_signed_ui_bridge(mut k, mut sh, "${lab} ", lab_sig) { .Err(e) => e.contains("E_BRIDGE_BAD_SIG"), .Ok(_) => false }
+    assert match inject_signed_ui_bridge(mut k, mut sh, lab, lab_sig) { .Ok(_) => true, .Err(_) => false }
+    assert sh.eval_count == 2u64
+    // 3. Standalone core runs cleanly, and plugging lab activates Formula, Reactive, Store & Pipeline (idempotent double-load)
+    let pc: str = "/tmp/fp_ub19_core.js"
+    let pl: str = "/tmp/fp_ub19_lab.js"
+    let rp: str = "/tmp/fp_ub19_runner.js"
+    assert std.sys.Fs.write_str(pc, core)
+    assert std.sys.Fs.write_str(pl, lab)
+    assert std.sys.Fs.write_str(rp, "const fs=require('fs'),vm=require('vm');\nconst core=fs.readFileSync(process.argv[2],'utf8'),lab=fs.readFileSync(process.argv[3],'utf8');\nconst listeners={},byId={};\nconst mkCls=(init=[])=>{const s=new Set(init);return{contains:k=>s.has(k),add:k=>s.add(k),remove:k=>s.delete(k),toggle:(k,f)=>{if(f===undefined)f=!s.has(k);f?s.add(k):s.delete(k);return f;}};};\nconst mk=(tag,id,attrs={},cls=[])=>{const e={tag,id:id||'',type:attrs.type||'',value:attrs.value||'',checked:!!attrs.checked,disabled:false,hidden:false,innerHTML:'',textContent:attrs.text||'',style:{display:'',borderColor:'',color:'',opacity:'',_p:{},setProperty(k,v){this._p[k]=v;}},className:cls.join(' '),classList:mkCls(cls),dataset:{},children:[],parentElement:null,closest(s){let n=this;while(n){if(n._m&&n._m(s))return n;n=n.parentElement;}return null;},appendChild(c){c.parentElement=this;this.children.push(c);if(c.id)byId[c.id]=c;return c;},remove(){if(this.parentElement){const i=this.parentElement.children.indexOf(this);if(i>=0)this.parentElement.children.splice(i,1);this.parentElement=null;}if(this.id)delete byId[this.id];},focus(){},getAttribute(k){return Object.prototype.hasOwnProperty.call(attrs,k)?attrs[k]:null;},setAttribute(k,v){attrs[k]=v;},querySelector(s){return this.querySelectorAll(s)[0]||null;},querySelectorAll(s){const out=[];const walk=n=>{for(const c of n.children){if(c._m&&c._m(s))out.push(c);walk(c);}};walk(this);return out;},contains:()=>false};if(id)byId[id]=e;return e;};\nconst match1=(el,p)=>{p=p.trim();if(!p)return false;const parts=p.split(/\\s+/);if(parts.length>1){if(!match1(el,parts[parts.length-1]))return false;let anc=el.parentElement;for(let i=parts.length-2;i>=0;i--){while(anc&&!match1(anc,parts[i]))anc=anc.parentElement;if(!anc)return false;anc=anc.parentElement;}return true;}if(p.startsWith('#'))return el.id===p.slice(1);if(p.includes('[')&&p.endsWith(']')){const br=p.indexOf('[');if(br>0&&!match1(el,p.slice(0,br)))return false;const re=/\\[([^=\\]]+)(?:=\"([^\"]*)\")?\\]/g;let m,any=false;while((m=re.exec(p.slice(br)))){any=true;const v=el.getAttribute(m[1]);if(m[2]!==undefined?v!==m[2]:v===null)return false;}return any;}if(p.startsWith('.'))return p.slice(1).split('.').every(c=>el.classList.contains(c));return el.tag===p;};\nconst wire=e=>{e._m=s=>s.split(',').some(p=>match1(e,p));return e;};\nconst body=wire(mk('body','b'));\nconst fIn=wire(mk('input','f',{'data-js-formula':'1',value:'qty * price * (100 - discount) / 100'})),qIn=wire(mk('input','q',{'data-js-qty':'1',value:'9'})),pIn=wire(mk('input','p',{'data-js-price':'1',value:'20'})),dIn=wire(mk('input','d',{'data-js-discount':'1',value:'10'})),fOut=wire(mk('span','fo',{'data-js-formula-out':'1'})),fRun=wire(mk('button','fr',{'data-js-run-formula':'1'}));\nconst rEx=wire(mk('input','re',{'data-js-reactive-expr':'1',value:'clamp(radius,2,16)'})),rRd=wire(mk('input','rr',{'data-js-radius':'1',value:'24'})),rOut=wire(mk('span','ro',{'data-js-reactive-out':'1'})),rRun=wire(mk('button','rbt',{'data-js-run-reactive':'1'}));\nconst sV=wire(mk('span','sv',{'data-js-store-val':'1',text:'10'})),sR=wire(mk('span','sr',{'data-js-store-rev':'1',text:'rev 0'})),sH=wire(mk('pre','sh',{'data-js-store-hist':'1'})),dlq=wire(mk('tbody','dlq',{'data-js-dlq':'1'})),dc=wire(mk('span','dc',{'data-js-dlq-count':'1',text:'0'}));\nconst bAdd=wire(mk('button','ba',{'data-js-store-op':'add5'})),bUn=wire(mk('button','bu',{'data-js-store-op':'undo'})),bAtk=wire(mk('button','bk',{'data-js-store-op':'attack'}));\nconst pI=wire(mk('input','pi',{'data-js-pipe-in':'1',value:'45'})),pO=wire(mk('pre','po',{'data-js-pipe-out':'1'})),pOk=wire(mk('button','poK',{'data-js-pipe-run':'ok'})),pDn=wire(mk('button','poD',{'data-js-pipe-run':'deny'}));\n[fIn,qIn,pIn,dIn,fOut,fRun,rEx,rRd,rOut,rRun,sV,sR,sH,dlq,dc,bAdd,bUn,bAtk,pI,pO,pOk,pDn].forEach(x=>body.appendChild(x));\nconst doc={body,documentElement:{setAttribute:()=>{},getAttribute:()=>'ferro'},activeElement:null,addEventListener:(ev,fn)=>{if(listeners[ev])throw new Error('DUP '+ev);listeners[ev]=fn;},createElement:t=>wire(mk(t)),getElementById:id=>byId[id]||null,querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s)};\nconst ctx={window:{},document:doc,JSON,String,Number,Date,Math,Function,WeakMap,performance:{now:()=>1},setTimeout:()=>{},CustomEvent:function(n,o){this.name=n;this.detail=o&&o.detail;},dispatchEvent:()=>{}};ctx.window=ctx;\nvm.runInNewContext(core,ctx);if(!ctx.__ferroBridge||ctx.__ferroLabLoaded)process.exit(2);\nvm.runInNewContext(lab,ctx);vm.runInNewContext(lab,ctx);if(!ctx.__ferroLabLoaded)process.exit(3);\nlisteners.click({target:fRun});if(fOut.textContent!=='162')process.exit(4);\nlisteners.click({target:rRun});if(rOut.textContent!=='16')process.exit(5);\nlisteners.click({target:bAdd});listeners.click({target:bUn});listeners.click({target:bAtk});if(sV.textContent!=='10'||dlq.children.length!==1)process.exit(6);\nlisteners.click({target:pOk});if(!pO.textContent.includes('45 → 90 → 90 → 100'))process.exit(7);\nlisteners.click({target:pDn});if(!pO.textContent.includes('E_JS_DENIED_API')||dlq.children.length!==2)process.exit(8);\n")
+    assert std.sys.Process.exec_sh("node --check '${pc}'") == 0i32
+    assert std.sys.Process.exec_sh("node --check '${pl}'") == 0i32
+    let rc: i32 = std.sys.Process.exec_sh("node '${rp}' '${pc}' '${pl}'")
+    let _ = std.sys.Fs.remove(pc)
+    let _ = std.sys.Fs.remove(pl)
     let _ = std.sys.Fs.remove(rp)
     assert rc == 0i32
 }
