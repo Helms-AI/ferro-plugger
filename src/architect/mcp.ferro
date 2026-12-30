@@ -147,7 +147,7 @@ pub fn cmd_mcp(self_exe: str) -> u8 {
                 if method == "initialize" {
                     mcp_emit_result(
                         id_raw,
-                        "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"ferro-architect\",\"version\":\"0.2.0\"}}",
+                        "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"ferro-architect\",\"version\":\"0.4.0\"}}",
                     )
                 } else if method == "tools/list" {
                     mcp_emit_result(id_raw, mcp_tools_list_json())
