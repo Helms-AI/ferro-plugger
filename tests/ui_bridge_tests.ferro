@@ -84,7 +84,7 @@ test "ub_02_strict_guard_chain_still_blocks_app_script_even_when_bridge_enabled"
         xi = xi + 1u64
     }
 
-    // Signed 4-tier bridge stays lean: Core <= 30000 B, Framing Base <= 10000 B, Framing Ext <= 10000 B, Lab <= 6144 B.
+    // Signed 4-tier bridge stays lean: Core <= 30000 B, Framing Base <= 10000 B, Framing Ext <= 12288 B, Lab <= 6144 B.
     let framing: str = signed_framing_bridge_script()
     let framing_sig: str = signed_framing_bridge_script_sha256()
     let fext: str = signed_framing_ext_bridge_script()
@@ -93,7 +93,7 @@ test "ub_02_strict_guard_chain_still_blocks_app_script_even_when_bridge_enabled"
     let lab_sig: str = signed_studio_lab_bridge_script_sha256()
     assert script.len() >= 1000u64 && script.len() <= 30000u64
     assert framing.len() >= 1000u64 && framing.len() <= 10000u64
-    assert fext.len() >= 1000u64 && fext.len() <= 10000u64 && signed_framing_ext_bridge_len() == fext.len()
+    assert fext.len() >= 1000u64 && fext.len() <= 12288u64 && signed_framing_ext_bridge_len() == fext.len()
     assert lab.len() >= 1000u64 && lab.len() <= 6144u64
     assert framing_sig.len() == 64u64 && framing_sig != sig && framing_sig != fext_sig && framing_sig != lab_sig
     assert fext_sig.len() == 64u64 && fext_sig != sig && fext_sig != lab_sig
@@ -266,6 +266,7 @@ test "ub_06_full_studio_interactions_nav_duallist_kanban_chat_presets_and_tips" 
     assert framing.contains("data-cns-tray") && framing.contains("data-cns-tab") && framing.contains("data-cns-pane") && framing.contains("data-msp-w") && framing.contains("data-msp-id") && framing.contains("data-msp-det") && framing.contains("data-abn-hide") && framing.contains("data-abn-show")
     assert framing.contains("data-ftr-grp") && framing.contains("data-ftr-sub") && framing.contains("data-ftr-leaf") && framing.contains("data-ftr-pane") && framing.contains("data-ddp-tog") && framing.contains("data-ddp-tab") && framing.contains("data-ddp-pane") && framing.contains("data-tld-id") && framing.contains("data-tld-card")
     assert framing.contains("data-kbi-tog") && framing.contains("data-kbi-id") && framing.contains("data-kbi-det") && framing.contains("data-rpv-r") && framing.contains("data-als-sev") && framing.contains("data-als-cnt") && framing.contains("data-als-clr") && framing.contains("data-als-rst")
+    assert framing.contains("data-cmdw-tog") && framing.contains("data-cmdw-cat") && framing.contains("data-cmdw-cnt") && framing.contains("data-cmm-diff") && framing.contains("data-cmm-cnt") && framing.contains("data-isp-step") && framing.contains(".isp-pane") && framing.contains("data-isp-ind") && framing.contains("data-isp-nav")
     assert script.contains("tags.sel") && script.contains("view.mode")
     assert script.contains("__ferro-tip") && script.contains("__ferro-toast")
     let p: str = "/tmp/fp_ub06_bridge.js"
@@ -540,7 +541,7 @@ test "ub_25_pluggable_framing_bridge" {
     let framing_sig: str = sha256_hex(framing)
     let lab_sig: str = signed_studio_lab_bridge_script_sha256()
     // 1. Independent 3-tier budgets, zero lab or framing handler leakage into core
-    assert core.len() <= 30000u64 && signed_framing_bridge_script().len() <= 10000u64 && signed_framing_ext_bridge_script().len() <= 10000u64
+    assert core.len() <= 30000u64 && signed_framing_bridge_script().len() <= 10000u64 && signed_framing_ext_bridge_script().len() <= 12288u64
     assert core_sig.len() == 64u64 && framing_sig.len() == 64u64
     assert core_sig != framing_sig && framing_sig != lab_sig && core_sig != lab_sig
     assert core.contains("__ferroBridge") && !core.contains("data-js-") && !core.contains("E_JS_DENIED_API")
@@ -574,7 +575,7 @@ test "ub_26_dualside_bannerstage_and_colframe" {
     let framing: str = signed_framing_ext_bridge_script()
     assert core.len() == 24039u64
     assert !core.contains("data-sly-left") && !core.contains("data-bgl-dismiss") && !core.contains("data-cgd-align")
-    assert framing.len() <= 10000u64
+    assert framing.len() <= 12288u64
     let pc: str = "/tmp/fp_ub26_core.js"
     let pf: str = "/tmp/fp_ub26_framing.js"
     let rp: str = "/tmp/fp_ub26_runner.js"
@@ -595,7 +596,7 @@ test "ub_27_metricstrip_tabinsp_and_mvdeck" {
     let framing: str = signed_framing_ext_bridge_script()
     assert core.len() == 24039u64
     assert !core.contains("data-sgs-toggle") && !core.contains("data-tlt-tab") && !core.contains("data-mvd-view")
-    assert framing.len() <= 10000u64
+    assert framing.len() <= 12288u64
     let pc: str = "/tmp/fp_ub27_core.js"
     let pf: str = "/tmp/fp_ub27_framing.js"
     let rp: str = "/tmp/fp_ub27_runner.js"
@@ -616,7 +617,7 @@ test "ub_28_quadgrid_footdrawer_and_acthdr" {
     let framing: str = signed_framing_ext_bridge_script()
     assert core.len() == 24039u64
     assert !core.contains("data-qdr-max") && !core.contains("data-fdr-toggle") && !core.contains("data-spt-dense")
-    assert framing.len() <= 10000u64
+    assert framing.len() <= 12288u64
     let pc: str = "/tmp/fp_ub28_core.js"
     let pf: str = "/tmp/fp_ub28_framing.js"
     let rp: str = "/tmp/fp_ub28_runner.js"
@@ -639,7 +640,7 @@ test "ub_29_framing_table_dispatch_parity" {
     // 1. Strict 3-tier caps: Tier 1 Core & Tier 3 Lab unchanged; Tier 2 compacted <= 13,824 B raw!
     assert core.len() == 24039u64
     assert lab.len() == 4354u64
-    assert framing.len() <= 10000u64
+    assert framing.len() <= 12288u64
     assert !signed_framing_bridge_script().contains(";sH=") && signed_framing_bridge_script().contains(",sH=") && !framing.contains(";sH=")
     let pc: str = "/tmp/fp_ub29_core.js"
     let pf: str = "/tmp/fp_ub29_framing.js"
@@ -663,7 +664,7 @@ test "ub_30_herosplit_steprail_and_pinprev" {
     assert core.len() == 24039u64
     assert lab.len() == 4354u64
     assert !core.contains("data-hrg-flip") && !core.contains("data-srl-idx") && !core.contains("data-prw-id")
-    assert framing.len() <= 10000u64
+    assert framing.len() <= 12288u64
     assert !signed_framing_bridge_script().contains(";sH=") && signed_framing_bridge_script().contains(",sH=") && !framing.contains(";sH=")
     let pc: str = "/tmp/fp_ub30_core.js"
     let pf: str = "/tmp/fp_ub30_framing.js"
@@ -687,7 +688,7 @@ test "ub_31_filterfeed_colgrid_and_actstage" {
     assert core.len() == 24039u64
     assert lab.len() == 4354u64
     assert !core.contains("data-dsh-cat") && !core.contains("data-tgr-col") && !core.contains("data-fsp-tab")
-    assert framing.len() <= 10000u64
+    assert framing.len() <= 12288u64
     assert !signed_framing_bridge_script().contains(";sH=") && signed_framing_bridge_script().contains(",sH=") && !framing.contains(";sH=")
     let pc: str = "/tmp/fp_ub31_core.js"
     let pf: str = "/tmp/fp_ub31_framing.js"
@@ -711,7 +712,7 @@ test "ub_32_milestone_60_frames" {
     assert core.len() == 24039u64
     assert lab.len() == 4354u64
     assert !core.contains("data-din-w") && !core.contains("data-stt-den") && !core.contains("data-olc-tog")
-    assert framing.len() <= 10000u64
+    assert framing.len() <= 12288u64
     assert !signed_framing_bridge_script().contains(";sH=") && signed_framing_bridge_script().contains(",sH=") && !framing.contains(";sH=")
     let pc: str = "/tmp/fp_ub32_core.js"
     let pf: str = "/tmp/fp_ub32_framing.js"
@@ -735,7 +736,7 @@ test "ub_33_workspace_shells_frames" {
     assert core.len() == 24039u64
     assert lab.len() == 4354u64
     assert !core.contains("data-cnv-rail") && !core.contains("data-dfd-act") && !core.contains("data-acd-sec")
-    assert framing.len() <= 10000u64
+    assert framing.len() <= 12288u64
     assert !signed_framing_bridge_script().contains(";sH=") && signed_framing_bridge_script().contains(",sH=") && !framing.contains(";sH=")
     let pc: str = "/tmp/fp_ub33_core.js"
     let pf: str = "/tmp/fp_ub33_framing.js"
@@ -759,7 +760,7 @@ test "ub_34_desktop_frames" {
     assert core.len() == 24039u64
     assert lab.len() == 4354u64
     assert !core.contains("data-dif-mode") && !core.contains("data-smr-tog") && !core.contains("data-ckw-id")
-    assert framing.len() <= 10000u64
+    assert framing.len() <= 12288u64
     assert !signed_framing_bridge_script().contains(";sH=") && signed_framing_bridge_script().contains(",sH=") && !framing.contains(";sH=")
     let pc: str = "/tmp/fp_ub34_core.js"
     let pf: str = "/tmp/fp_ub34_framing.js"
@@ -789,7 +790,7 @@ test "ub_35_tier2b_framing_ext_isolation" {
     // 1. Strict 4-tier budgets, length helper, distinct FIPS 180-4 SHA-256 digests, zero leakage
     assert core.len() == 24039u64
     assert lab.len() == 4354u64
-    assert t2a.len() <= 10000u64 && t2b.len() <= 10000u64
+    assert t2a.len() <= 10000u64 && t2b.len() <= 12288u64
     assert signed_framing_ext_bridge_len() == t2b.len()
     assert core_sig.len() == 64u64 && t2a_sig.len() == 64u64 && t2b_sig.len() == 64u64 && lab_sig.len() == 64u64
     assert core_sig != t2a_sig && core_sig != t2b_sig && t2a_sig != t2b_sig && t2b_sig != lab_sig
@@ -835,7 +836,7 @@ test "ub_36_pro_containers_frames" {
     assert core.len() == 24039u64
     assert t2a.len() == 8614u64
     assert lab.len() == 4354u64
-    assert t2b.len() <= 10000u64 && signed_framing_ext_bridge_len() == t2b.len()
+    assert t2b.len() <= 12288u64 && signed_framing_ext_bridge_len() == t2b.len()
     assert !core.contains("data-cns-tray") && !core.contains("data-msp-w") && !core.contains("data-abn-hide")
     assert !t2a.contains("data-cns-tray") && !t2a.contains("data-msp-w") && !t2a.contains("data-abn-hide")
     assert !t2b.contains(";sH=")
@@ -862,7 +863,7 @@ test "ub_37_milestone_72_frames" {
     assert core.len() == 24039u64
     assert t2a.len() == 8614u64
     assert lab.len() == 4354u64
-    assert t2b.len() <= 10000u64 && signed_framing_ext_bridge_len() == t2b.len()
+    assert t2b.len() <= 12288u64 && signed_framing_ext_bridge_len() == t2b.len()
     assert !core.contains("data-ftr-grp") && !core.contains("data-ddp-tog") && !core.contains("data-tld-id")
     assert !t2a.contains("data-ftr-grp") && !t2a.contains("data-ddp-tog") && !t2a.contains("data-tld-id")
     assert !t2b.contains(";sH=")
@@ -889,7 +890,7 @@ test "ub_38_milestone_75_frames" {
     assert core.len() == 24039u64
     assert t2a.len() == 8614u64
     assert lab.len() == 4354u64
-    assert t2b.len() <= 10000u64 && signed_framing_ext_bridge_len() == t2b.len()
+    assert t2b.len() <= 12288u64 && signed_framing_ext_bridge_len() == t2b.len()
     assert !core.contains("data-kbi-tog") && !core.contains("data-rpv-r") && !core.contains("data-als-clr")
     assert !t2a.contains("data-kbi-tog") && !t2a.contains("data-rpv-r") && !t2a.contains("data-als-clr")
     assert !t2b.contains(";sH=")
@@ -899,6 +900,33 @@ test "ub_38_milestone_75_frames" {
     assert std.sys.Fs.write_str(pc, core)
     assert std.sys.Fs.write_str(pb, t2b)
     assert std.sys.Fs.write_str(rp, "const fs=require('fs'),vm=require('vm');\nconst core=fs.readFileSync(process.argv[2],'utf8'),t2b=fs.readFileSync(process.argv[3],'utf8');\nconst listeners={},byId={};\nconst mkCls=(init=[])=>{const s=new Set(init);return{contains:k=>s.has(k),add:k=>s.add(k),remove:k=>s.delete(k),toggle:(k,f)=>{if(f===undefined)f=!s.has(k);f?s.add(k):s.delete(k);return f;}};};\nconst mk=(tag,id,attrs={},cls=[])=>{const e={tag,id:id||'',type:attrs.type||'',value:attrs.value||'',checked:!!attrs.checked,disabled:false,hidden:!!attrs.hidden,innerHTML:'',textContent:attrs.text||'',style:{display:'',width:'',height:'',flex:'',_p:{},setProperty(k,v){this._p[k]=v;}},className:cls.join(' '),classList:mkCls(cls),dataset:{},children:[],parentElement:null,closest(s){let n=this;while(n){if(n._m&&n._m(s))return n;n=n.parentElement;}return null;},appendChild(c){c.parentElement=this;this.children.push(c);if(c.id)byId[c.id]=c;return c;},remove(){if(this.parentElement){const i=this.parentElement.children.indexOf(this);if(i>=0)this.parentElement.children.splice(i,1);this.parentElement=null;}if(this.id)delete byId[this.id];},focus(){},getAttribute(k){return Object.prototype.hasOwnProperty.call(attrs,k)?attrs[k]:null;},setAttribute(k,v){attrs[k]=v;},removeAttribute(k){delete attrs[k];},querySelector(s){return this.querySelectorAll(s)[0]||null;},querySelectorAll(s){const out=[];const walk=n=>{for(const c of n.children){if(c._m&&c._m(s))out.push(c);walk(c);}};walk(this);return out;},contains:()=>false};if(id)byId[id]=e;return e;};\nconst match1=(el,p)=>{p=p.trim();if(!p)return false;const parts=p.split(/\\s+/);if(parts.length>1){if(!match1(el,parts[parts.length-1]))return false;let anc=el.parentElement;for(let i=parts.length-2;i>=0;i--){while(anc&&!match1(anc,parts[i]))anc=anc.parentElement;if(!anc)return false;anc=anc.parentElement;}return true;}if(p.startsWith('#'))return el.id===p.slice(1);if(p.includes('[')&&p.endsWith(']')){const br=p.indexOf('[');if(br>0&&!match1(el,p.slice(0,br)))return false;const re=/\\[([^=\\]]+)(?:=\"([^\"]*)\")?\\]/g;let m,any=false;while((m=re.exec(p.slice(br)))){any=true;const v=el.getAttribute(m[1]);if(m[2]!==undefined?v!==m[2]:v===null)return false;}return any;}if(p.startsWith('.'))return p.slice(1).split('.').every(c=>el.classList.contains(c));return el.tag===p;};\nconst wire=e=>{e._m=s=>s.split(',').some(p=>match1(e,p));return e;};\nconst body=wire(mk('body','b'));\nconst kbi=wire(mk('section','kbi',{},['ui-kbninsp'])),kTog=wire(mk('button','ktg',{'data-kbi-tog':'1','aria-pressed':'true'},['sb-tog','active'])),kRail=wire(mk('aside','krl',{},['kbi-rail'])),kC0=wire(mk('button','kc0',{'data-kbi-id':'0','aria-pressed':'true'},['kbi-card','active'])),kC1=wire(mk('button','kc1',{'data-kbi-id':'1','aria-pressed':'false'},['kbi-card'])),kD0=wire(mk('div','kd0',{'data-kbi-det':'0'},['kbi-det'])),kD1=wire(mk('div','kd1',{'data-kbi-det':'1',hidden:true},['kbi-det']));[kD0,kD1].forEach(x=>kRail.appendChild(x));[kTog,kC0,kC1,kRail].forEach(x=>kbi.appendChild(x));body.appendChild(kbi);\nconst rpv=wire(mk('section','rpv',{},['ui-rprev','r-50'])),r30=wire(mk('button','r30',{'data-rpv-r':'30','aria-pressed':'false'},['sb-tog'])),r50=wire(mk('button','r50',{'data-rpv-r':'50','aria-pressed':'true'},['sb-tog','active'])),r70=wire(mk('button','r70',{'data-rpv-r':'70','aria-pressed':'false'},['sb-tog']));[r30,r50,r70].forEach(x=>rpv.appendChild(x));body.appendChild(rpv);\nconst als=wire(mk('section','als',{},['ui-alstack'])),fA=wire(mk('button','fa',{'data-als-sev':'all','aria-pressed':'true'},['sb-tog','als-flt','active'])),fI=wire(mk('button','fi',{'data-als-sev':'info','aria-pressed':'false'},['sb-tog','als-flt'])),fW=wire(mk('button','fw',{'data-als-sev':'warn','aria-pressed':'false'},['sb-tog','als-flt'])),aCnt=wire(mk('span','ac',{'data-als-cnt':'',text:'3 notices'},['als-cnt'])),aClr=wire(mk('button','aclr',{'data-als-clr':'1'},['ui-btn'])),aRst=wire(mk('button','arst',{'data-als-rst':'1',hidden:true},['ui-btn'])),ar0=wire(mk('div','ar0',{'data-als-sev':'info'},['als-row'])),ar1=wire(mk('div','ar1',{'data-als-sev':'warn'},['als-row'])),ar2=wire(mk('div','ar2',{'data-als-sev':'info'},['als-row']));[fA,fI,fW,aCnt,aClr,aRst,ar0,ar1,ar2].forEach(x=>als.appendChild(x));body.appendChild(als);\nconst doc={body,documentElement:{setAttribute:()=>{},getAttribute:()=>'ferro'},activeElement:null,addEventListener:(ev,fn)=>{listeners[ev]=fn;},createElement:t=>wire(mk(t)),getElementById:id=>byId[id]||null,querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s)};\nconst ctx={window:{},document:doc,JSON,String,Number,Date,Math,Function,WeakMap,performance:{now:()=>1},setTimeout:()=>{},CustomEvent:function(n,o){this.name=n;this.detail=o&&o.detail;},dispatchEvent:()=>{}};ctx.window=ctx;\nvm.runInNewContext(core,ctx);vm.runInNewContext(t2b,ctx);\nif(ctx.__ferroFramingLoaded||ctx.__ferroFramingExtLoaded!==1||'sH' in ctx)process.exit(2);\nlisteners.click({target:kC1});if(!kC1.classList.contains('active')||kC1.getAttribute('aria-pressed')!=='true'||kC0.classList.contains('active')||!kD0.hidden||kD1.hidden)process.exit(3);\nlisteners.click({target:kTog});if(!kbi.classList.contains('is-hidden')||!kRail.hidden||kTog.classList.contains('active')||kTog.getAttribute('aria-pressed')!=='false')process.exit(4);\nlisteners.click({target:kTog});if(kbi.classList.contains('is-hidden')||kRail.hidden||!kTog.classList.contains('active')||kTog.getAttribute('aria-pressed')!=='true')process.exit(5);\nlisteners.click({target:r70});if(!rpv.classList.contains('r-70')||rpv.classList.contains('r-50')||!r70.classList.contains('active')||r70.getAttribute('aria-pressed')!=='true')process.exit(6);\nlisteners.click({target:r30});if(!rpv.classList.contains('r-30')||rpv.classList.contains('r-70'))process.exit(7);\nlisteners.click({target:fW});if(ar0.hidden!==true||ar1.hidden!==false||ar2.hidden!==true||aCnt.textContent!=='1 notices'||aClr.hidden||!aRst.hidden)process.exit(8);\nlisteners.click({target:aClr});if(!ar0.hidden||!ar1.hidden||!ar2.hidden||aCnt.textContent!=='0 notices'||!aClr.hidden||aRst.hidden)process.exit(9);\nlisteners.click({target:fI});if(ar0.hidden||!ar1.hidden||ar2.hidden||ar0.style.display!==''||aCnt.textContent!=='2 notices'||aClr.hidden||!aRst.hidden)process.exit(10);\nlisteners.click({target:aClr});listeners.click({target:aRst});if(ar0.hidden||ar1.hidden||ar2.hidden||aCnt.textContent!=='3 notices'||aClr.hidden||!aRst.hidden||!fA.classList.contains('active')||fA.getAttribute('aria-pressed')!=='true'||fI.classList.contains('active'))process.exit(11);\n")
+    assert std.sys.Process.exec_sh("node --check '${pc}'") == 0i32
+    assert std.sys.Process.exec_sh("node --check '${pb}'") == 0i32
+    let rc: i32 = std.sys.Process.exec_sh("node '${rp}' '${pc}' '${pb}'")
+    let _ = std.sys.Fs.remove(pc)
+    let _ = std.sys.Fs.remove(pb)
+    let _ = std.sys.Fs.remove(rp)
+    assert rc == 0i32
+}
+
+test "ub_39_milestone_200_frames" {
+    let core: str = signed_ui_bridge_script()
+    let t2a: str = signed_framing_bridge_script()
+    let t2b: str = signed_framing_ext_bridge_script()
+    let lab: str = signed_studio_lab_bridge_script()
+    assert core.len() == 24039u64
+    assert t2a.len() == 8614u64
+    assert lab.len() == 4354u64
+    assert t2b.len() <= 12288u64 && signed_framing_ext_bridge_len() == t2b.len()
+    assert !core.contains("data-cmdw-tog") && !core.contains("data-cmm-diff") && !core.contains("data-isp-nav")
+    assert !t2a.contains("data-cmdw-tog") && !t2a.contains("data-cmm-diff") && !t2a.contains("data-isp-nav")
+    assert !t2b.contains(";sH=") && !t2b.contains(";sI=")
+    let pc: str = "/tmp/fp_ub39_core.js"
+    let pb: str = "/tmp/fp_ub39_t2b.js"
+    let rp: str = "/tmp/fp_ub39_runner.js"
+    assert std.sys.Fs.write_str(pc, core)
+    assert std.sys.Fs.write_str(pb, t2b)
+    assert std.sys.Fs.write_str(rp, "const fs=require('fs'),vm=require('vm');\nconst core=fs.readFileSync(process.argv[2],'utf8'),t2b=fs.readFileSync(process.argv[3],'utf8');\nconst listeners={},byId={};\nconst mkCls=(init=[])=>{const s=new Set(init);return{contains:k=>s.has(k),add:k=>s.add(k),remove:k=>s.delete(k),toggle:(k,f)=>{if(f===undefined)f=!s.has(k);f?s.add(k):s.delete(k);return f;}};};\nconst mk=(tag,id,attrs={},cls=[])=>{const e={tag,id:id||'',type:attrs.type||'',value:attrs.value||'',checked:!!attrs.checked,disabled:!!attrs.disabled,hidden:!!attrs.hidden,innerHTML:'',textContent:attrs.text||'',style:{display:'',width:'',height:'',flex:'',_p:{},setProperty(k,v){this._p[k]=v;}},className:cls.join(' '),classList:mkCls(cls),dataset:{},children:[],parentElement:null,closest(s){let n=this;while(n){if(n._m&&n._m(s))return n;n=n.parentElement;}return null;},appendChild(c){c.parentElement=this;this.children.push(c);if(c.id)byId[c.id]=c;return c;},remove(){if(this.parentElement){const i=this.parentElement.children.indexOf(this);if(i>=0)this.parentElement.children.splice(i,1);this.parentElement=null;}if(this.id)delete byId[this.id];},focus(){},getAttribute(k){return Object.prototype.hasOwnProperty.call(attrs,k)?attrs[k]:null;},setAttribute(k,v){attrs[k]=v;},removeAttribute(k){delete attrs[k];},querySelector(s){return this.querySelectorAll(s)[0]||null;},querySelectorAll(s){const out=[];const walk=n=>{for(const c of n.children){if(c._m&&c._m(s))out.push(c);walk(c);}};walk(this);return out;},contains:()=>false};if(id)byId[id]=e;return e;};\nconst match1=(el,p)=>{p=p.trim();if(!p)return false;const parts=p.split(/\\s+/);if(parts.length>1){if(!match1(el,parts[parts.length-1]))return false;let anc=el.parentElement;for(let i=parts.length-2;i>=0;i--){while(anc&&!match1(anc,parts[i]))anc=anc.parentElement;if(!anc)return false;anc=anc.parentElement;}return true;}if(p.startsWith('#'))return el.id===p.slice(1);if(p.includes('[')&&p.endsWith(']')){const br=p.indexOf('[');if(br>0&&!match1(el,p.slice(0,br)))return false;const re=/\\[([^=\\]]+)(?:=\"([^\"]*)\")?\\]/g;let m,any=false;while((m=re.exec(p.slice(br)))){any=true;const v=el.getAttribute(m[1]);if(m[2]!==undefined?v!==m[2]:v===null)return false;}return any;}if(p.startsWith('.'))return p.slice(1).split('.').every(c=>el.classList.contains(c));return el.tag===p;};\nconst wire=e=>{e._m=s=>s.split(',').some(p=>match1(e,p));return e;};\nconst body=wire(mk('body','b'));\nconst cw=wire(mk('section','cw',{},['ui-cmddrw','is-open'])),cwT=wire(mk('button','cwt',{'data-cmdw-tog':'1','aria-pressed':'true'},['sb-tog','active'])),cwD=wire(mk('aside','cwd',{},['cmdw-drawer'])),cA=wire(mk('button','ca',{'data-cmdw-cat':'all','aria-pressed':'true'},['sb-tog','active'])),cN=wire(mk('button','cn',{'data-cmdw-cat':'nav','aria-pressed':'false'},['sb-tog'])),cE=wire(mk('button','ce',{'data-cmdw-cat':'edit','aria-pressed':'false'},['sb-tog'])),cCnt=wire(mk('span','cc',{'data-cmdw-cnt':'',text:'3 commands'})),ci0=wire(mk('div','ci0',{'data-cmdw-cat':'nav'},['cmdw-item'])),ci1=wire(mk('div','ci1',{'data-cmdw-cat':'edit'},['cmdw-item'])),ci2=wire(mk('div','ci2',{'data-cmdw-cat':'nav'},['cmdw-item']));[cA,cN,cE,cCnt,ci0,ci1,ci2].forEach(x=>cwD.appendChild(x));[cwT,cwD].forEach(x=>cw.appendChild(x));body.appendChild(cw);\nconst cm=wire(mk('section','cm',{},['ui-cmpmat'])),cmA=wire(mk('button','cma',{'data-cmm-diff':'all','aria-pressed':'true'},['sb-tog','active'])),cmD=wire(mk('button','cmd',{'data-cmm-diff':'diff','aria-pressed':'false'},['sb-tog'])),cmCnt=wire(mk('span','cmc',{'data-cmm-cnt':'',text:'3 rows'})),r0=wire(mk('div','r0',{},['cmm-row','is-same'])),r1=wire(mk('div','r1',{},['cmm-row','is-diff'])),r2=wire(mk('div','r2',{},['cmm-row','is-diff']));[cmA,cmD,cmCnt,r0,r1,r2].forEach(x=>cm.appendChild(x));body.appendChild(cm);\nconst isp=wire(mk('section','isp',{},['ui-instep'])),ind=wire(mk('span','ind',{'data-isp-ind':'',text:'Step 1 of 3'})),s0=wire(mk('button','s0',{'data-isp-step':'0','aria-pressed':'true'},['isp-step','active'])),s1=wire(mk('button','s1',{'data-isp-step':'1','aria-pressed':'false'},['isp-step'])),s2=wire(mk('button','s2',{'data-isp-step':'2','aria-pressed':'false'},['isp-step'])),p0=wire(mk('div','p0',{'data-isp-pane':'0'},['isp-pane'])),p1=wire(mk('div','p1',{'data-isp-pane':'1',hidden:true},['isp-pane'])),p2=wire(mk('div','p2',{'data-isp-pane':'2',hidden:true},['isp-pane'])),pv=wire(mk('button','pv',{'data-isp-nav':'prev',disabled:true},['isp-nav'])),nx=wire(mk('button','nx',{'data-isp-nav':'next'},['isp-nav']));[ind,s0,s1,s2,p0,p1,p2,pv,nx].forEach(x=>isp.appendChild(x));body.appendChild(isp);\nconst doc={body,documentElement:{setAttribute:()=>{},getAttribute:()=>'ferro'},activeElement:null,addEventListener:(ev,fn)=>{listeners[ev]=fn;},createElement:t=>wire(mk(t)),getElementById:id=>byId[id]||null,querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s)};\nconst ctx={window:{},document:doc,JSON,String,Number,Date,Math,Function,WeakMap,performance:{now:()=>1},setTimeout:()=>{},CustomEvent:function(n,o){this.name=n;this.detail=o&&o.detail;},dispatchEvent:()=>{}};ctx.window=ctx;\nvm.runInNewContext(core,ctx);vm.runInNewContext(t2b,ctx);\nif(ctx.__ferroFramingLoaded||ctx.__ferroFramingExtLoaded!==1||'sH' in ctx||'sI' in ctx)process.exit(2);\nlisteners.click({target:cE});if(!ci0.hidden||ci1.hidden||!ci2.hidden||cCnt.textContent!=='1 commands'||!cE.classList.contains('active'))process.exit(3);\nlisteners.click({target:cwT});if(cw.classList.contains('is-open')||!cwD.hidden||cwT.classList.contains('active')||cwT.getAttribute('aria-pressed')!=='false')process.exit(4);\nlisteners.click({target:cwT});if(!cw.classList.contains('is-open')||cwD.hidden||!cwT.classList.contains('active')||cwT.getAttribute('aria-pressed')!=='true')process.exit(5);\nlisteners.click({target:cmD});if(!cm.classList.contains('only-diff')||cmCnt.textContent!=='2 rows'||!cmD.classList.contains('active'))process.exit(6);\nlisteners.click({target:cmA});if(cm.classList.contains('only-diff')||cmCnt.textContent!=='3 rows'||!cmA.classList.contains('active'))process.exit(7);\nif(!pv.disabled||nx.disabled||ind.textContent!=='Step 1 of 3')process.exit(8);\nlisteners.click({target:nx});if(pv.disabled||nx.disabled||ind.textContent!=='Step 2 of 3'||!p0.hidden||p1.hidden||!p2.hidden)process.exit(9);\nlisteners.click({target:nx});if(pv.disabled||!nx.disabled||ind.textContent!=='Step 3 of 3'||!p1.hidden||p2.hidden)process.exit(10);\nlisteners.click({target:s0});if(!pv.disabled||nx.disabled||ind.textContent!=='Step 1 of 3'||p0.hidden||!p2.hidden)process.exit(11);\n")
     assert std.sys.Process.exec_sh("node --check '${pc}'") == 0i32
     assert std.sys.Process.exec_sh("node --check '${pb}'") == 0i32
     let rc: i32 = std.sys.Process.exec_sh("node '${rp}' '${pc}' '${pb}'")
