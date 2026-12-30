@@ -628,6 +628,7 @@ test "ub_29_framing_table_dispatch_parity" {
     assert core.len() == 24039u64
     assert lab.len() == 4354u64
     assert framing.len() <= 13824u64
+    assert !framing.contains(";sH=") && framing.contains(";let sH=")
     let pc: str = "/tmp/fp_ub29_core.js"
     let pf: str = "/tmp/fp_ub29_framing.js"
     let rp: str = "/tmp/fp_ub29_runner.js"
