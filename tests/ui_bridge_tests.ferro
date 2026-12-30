@@ -1047,3 +1047,62 @@ test "ub_43_milestone_90_frames" {
     let _ = std.sys.Fs.remove(rp)
     assert rc == 0i32
 }
+
+test "ub_44_tier2c_milestone_93_frames" {
+    let core: str = signed_ui_bridge_script()
+    let core_sig: str = signed_ui_bridge_script_sha256()
+    let t2a: str = signed_framing_bridge_script()
+    let t2a_sig: str = signed_framing_bridge_script_sha256()
+    let t2b: str = signed_framing_ext_bridge_script()
+    let t2b_sig: str = signed_framing_ext_bridge_script_sha256()
+    let t2c: str = signed_framing_pro_bridge_script()
+    let t2c_sig: str = signed_framing_pro_bridge_script_sha256()
+    let lab: str = signed_studio_lab_bridge_script()
+    let lab_sig: str = signed_studio_lab_bridge_script_sha256()
+    // 1. Strict 5-tier budgets, length helper, distinct FIPS 180-4 SHA-256 digests, zero leakage into Tiers 1/2a/2b/3
+    assert core.len() == 24039u64
+    assert t2a.len() == 8614u64
+    assert t2b.len() == 11743u64
+    assert lab.len() == 4354u64
+    assert t2c.len() >= 500u64 && t2c.len() <= 10000u64 && signed_framing_pro_bridge_len() == t2c.len()
+    assert core_sig.len() == 64u64 && t2a_sig.len() == 64u64 && t2b_sig.len() == 64u64 && t2c_sig.len() == 64u64 && lab_sig.len() == 64u64
+    assert t2c_sig != core_sig && t2c_sig != t2a_sig && t2c_sig != t2b_sig && t2c_sig != lab_sig
+    assert !core.contains("data-pps-g") && !core.contains("data-lgv-lvl") && !core.contains("data-atb-env")
+    assert !t2a.contains("data-pps-g") && !t2a.contains("data-lgv-lvl") && !t2a.contains("data-atb-env")
+    assert !t2b.contains("data-pps-g") && !t2b.contains("data-lgv-lvl") && !t2b.contains("data-atb-env")
+    assert !lab.contains("data-pps-g") && !lab.contains("data-lgv-lvl") && !lab.contains("data-atb-env")
+    assert t2c.contains("__ferroFramingProLoaded") && !t2c.contains(";sH=") && !t2c.contains(";sI=")
+    // 2. Kernel signature gate rejects tampered Tier 2c digest and accepts valid digest
+    let k: PluggerContainer = ub_make_container(true)
+    let sh: MockShell = MockShell.new("mock-ub-t2c")
+    assert match inject_signed_ui_bridge(mut k, mut sh, core, core_sig) { .Ok(_) => true, .Err(_) => false }
+    assert match inject_signed_ui_bridge(mut k, mut sh, "${t2c} ", t2c_sig) { .Err(e) => e.contains("E_BRIDGE_BAD_SIG"), .Ok(_) => false }
+    assert match inject_signed_ui_bridge(mut k, mut sh, t2c, t2c_sig) { .Ok(_) => true, .Err(_) => false }
+    assert sh.eval_count == 2u64
+    // 3. Standalone Tier 1 + Tier 2c loads WITHOUT Tier 2a or Tier 2b, double-loads idempotently, handles Milestone 93
+    let pc: str = "/tmp/fp_ub44_core.js"
+    let pa: str = "/tmp/fp_ub44_t2a.js"
+    let pb: str = "/tmp/fp_ub44_t2b.js"
+    let p2c: str = "/tmp/fp_ub44_t2c.js"
+    let pl: str = "/tmp/fp_ub44_lab.js"
+    let rp: str = "/tmp/fp_ub44_runner.js"
+    assert std.sys.Fs.write_str(pc, core)
+    assert std.sys.Fs.write_str(pa, t2a)
+    assert std.sys.Fs.write_str(pb, t2b)
+    assert std.sys.Fs.write_str(p2c, t2c)
+    assert std.sys.Fs.write_str(pl, lab)
+    assert std.sys.Fs.write_str(rp, "const fs=require('fs'),vm=require('vm');\nconst core=fs.readFileSync(process.argv[2],'utf8'),t2c=fs.readFileSync(process.argv[3],'utf8');\nconst listeners={},byId={};\nconst mkCls=(init=[])=>{const s=new Set(init);return{contains:k=>s.has(k),add:k=>s.add(k),remove:k=>s.delete(k),toggle:(k,f)=>{if(f===undefined)f=!s.has(k);f?s.add(k):s.delete(k);return f;}};};\nconst mk=(tag,id,attrs={},cls=[])=>{const e={tag,id:id||'',type:attrs.type||'',value:attrs.value||'',checked:!!attrs.checked,disabled:!!attrs.disabled,hidden:!!attrs.hidden,innerHTML:'',textContent:attrs.text||'',style:{display:'',width:'',height:'',flex:'',_p:{},setProperty(k,v){this._p[k]=v;}},className:cls.join(' '),classList:mkCls(cls),dataset:{},children:[],parentElement:null,closest(s){let n=this;while(n){if(n._m&&n._m(s))return n;n=n.parentElement;}return null;},appendChild(c){c.parentElement=this;this.children.push(c);if(c.id)byId[c.id]=c;return c;},remove(){if(this.parentElement){const i=this.parentElement.children.indexOf(this);if(i>=0)this.parentElement.children.splice(i,1);this.parentElement=null;}if(this.id)delete byId[this.id];},focus(){},getAttribute(k){return Object.prototype.hasOwnProperty.call(attrs,k)?attrs[k]:null;},setAttribute(k,v){attrs[k]=v;},removeAttribute(k){delete attrs[k];},querySelector(s){return this.querySelectorAll(s)[0]||null;},querySelectorAll(s){const out=[];const walk=n=>{for(const c of n.children){if(c._m&&c._m(s))out.push(c);walk(c);}};walk(this);return out;},contains:()=>false};if(id)byId[id]=e;return e;};\nconst match1=(el,p)=>{p=p.trim();if(!p)return false;const parts=p.split(/\\s+/);if(parts.length>1){if(!match1(el,parts[parts.length-1]))return false;let anc=el.parentElement;for(let i=parts.length-2;i>=0;i--){while(anc&&!match1(anc,parts[i]))anc=anc.parentElement;if(!anc)return false;anc=anc.parentElement;}return true;}if(p.startsWith('#'))return el.id===p.slice(1);if(p.includes('[')&&p.endsWith(']')){const br=p.indexOf('[');if(br>0&&!match1(el,p.slice(0,br)))return false;const re=/\\[([^=\\]]+)(?:=\"([^\"]*)\")?\\]/g;let m,any=false;while((m=re.exec(p.slice(br)))){any=true;const v=el.getAttribute(m[1]);if(m[2]!==undefined?v!==m[2]:v===null)return false;}return any;}if(p.startsWith('.'))return p.slice(1).split('.').every(c=>el.classList.contains(c));return el.tag===p;};\nconst wire=e=>{e._m=s=>s.split(',').some(p=>match1(e,p));return e;};\nconst body=wire(mk('body','b'));\nconst pps=wire(mk('section','pps',{},['ui-prpsht'])),pdC=wire(mk('button','pdc',{'data-pps-den':'cozy','aria-pressed':'true'},['sb-tog','active'])),pdK=wire(mk('button','pdk',{'data-pps-den':'comp','aria-pressed':'false'},['sb-tog'])),pg0=wire(mk('button','pg0',{'data-pps-g':'0','aria-pressed':'true'},['pps-grp','active'])),pg1=wire(mk('button','pg1',{'data-pps-g':'1','aria-pressed':'false'},['pps-grp'])),pp0=wire(mk('div','pp0',{'data-pps-pane':'0'},['pps-pane'])),pp1=wire(mk('div','pp1',{'data-pps-pane':'1',hidden:true},['pps-pane']));[pdC,pdK,pg0,pg1,pp0,pp1].forEach(x=>pps.appendChild(x));body.appendChild(pps);\nconst lgv=wire(mk('section','lgv',{},['ui-logvwr'])),lvA=wire(mk('button','lva',{'data-lgv-lvl':'all','aria-pressed':'true'},['sb-tog','lgv-lvl','active'])),lvI=wire(mk('button','lvi',{'data-lgv-lvl':'info','aria-pressed':'false'},['sb-tog','lgv-lvl'])),lvE=wire(mk('button','lve',{'data-lgv-lvl':'err','aria-pressed':'false'},['sb-tog','lgv-lvl'])),lCnt=wire(mk('span','lcnt',{'data-lgv-cnt':'',text:'3 lines'})),lWr=wire(mk('button','lwr',{'data-lgv-wrap':'1','aria-pressed':'false'},['sb-tog'])),lB=wire(mk('div','lb',{},['lgv-body'])),ll0=wire(mk('div','ll0',{'data-lgv-lvl':'info'},['lgv-line'])),ll1=wire(mk('div','ll1',{'data-lgv-lvl':'err'},['lgv-line'])),ll2=wire(mk('div','ll2',{'data-lgv-lvl':'info'},['lgv-line']));[ll0,ll1,ll2].forEach(x=>lB.appendChild(x));[lvA,lvI,lvE,lCnt,lWr,lB].forEach(x=>lgv.appendChild(x));body.appendChild(lgv);\nconst atb=wire(mk('section','atb',{},['ui-atbstg'])),eD=wire(mk('button','ed',{'data-atb-env':'dev','aria-pressed':'true'},['sb-tog','active'])),eS=wire(mk('button','es',{'data-atb-env':'stg','aria-pressed':'false'},['sb-tog'])),eP=wire(mk('button','ep',{'data-atb-env':'prod','aria-pressed':'false'},['sb-tog'])),aT=wire(mk('button','at',{'data-atb-tog':'1','aria-expanded':'true'},['sb-tog','active'])),aTg=wire(mk('span','atg',{'data-atb-target':'',text:'dev · localhost'})),aChk=wire(mk('div','achk',{},['atb-chk']));[eD,eS,eP,aT,aTg,aChk].forEach(x=>atb.appendChild(x));body.appendChild(atb);\nconst doc={body,documentElement:{setAttribute:()=>{},getAttribute:()=>'ferro'},activeElement:null,addEventListener:(ev,fn)=>{listeners[ev]=fn;},createElement:t=>wire(mk(t)),getElementById:id=>byId[id]||null,querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s)};\nconst ctx={window:{},document:doc,JSON,String,Number,Date,Math,Function,WeakMap,performance:{now:()=>1},setTimeout:()=>{},CustomEvent:function(n,o){this.name=n;this.detail=o&&o.detail;},dispatchEvent:()=>{}};ctx.window=ctx;\nvm.runInNewContext(core,ctx);vm.runInNewContext(t2c,ctx);vm.runInNewContext(t2c,ctx);\nif(ctx.__ferroFramingLoaded||ctx.__ferroFramingExtLoaded||ctx.__ferroFramingProLoaded!==1||'sH' in ctx||'sI' in ctx)process.exit(2);\nlisteners.click({target:pg1});if(!pg1.classList.contains('active')||pg1.getAttribute('aria-pressed')!=='true'||pg0.classList.contains('active')||!pp0.hidden||pp1.hidden)process.exit(3);\nlisteners.click({target:pdK});if(!pps.classList.contains('is-compact')||!pdK.classList.contains('active'))process.exit(4);\nlisteners.click({target:pdC});if(pps.classList.contains('is-compact')||!pdC.classList.contains('active'))process.exit(5);\nlisteners.click({target:lvE});if(!ll0.hidden||ll1.hidden||!ll2.hidden||lCnt.textContent!=='1 lines'||!lvE.classList.contains('active'))process.exit(6);\nlisteners.click({target:lvA});if(ll0.hidden||ll1.hidden||ll2.hidden||lCnt.textContent!=='3 lines')process.exit(7);\nlisteners.click({target:lWr});if(!lB.classList.contains('is-wrap')||!lWr.classList.contains('active')||lWr.getAttribute('aria-pressed')!=='true')process.exit(8);\nlisteners.click({target:lWr});if(lB.classList.contains('is-wrap')||lWr.classList.contains('active')||lWr.getAttribute('aria-pressed')!=='false')process.exit(9);\nlisteners.click({target:eS});if(aTg.textContent!=='stg · preview'||!eS.classList.contains('active'))process.exit(10);\nlisteners.click({target:eP});if(aTg.textContent!=='prod · release'||!eP.classList.contains('active'))process.exit(11);\nlisteners.click({target:aT});if(aT.getAttribute('aria-expanded')!=='false'||aT.classList.contains('active')||!aChk.hidden)process.exit(12);\nlisteners.click({target:aT});if(aT.getAttribute('aria-expanded')!=='true'||!aT.classList.contains('active')||aChk.hidden)process.exit(13);\n")
+    assert std.sys.Process.exec_sh("node --check '${pc}'") == 0i32
+    assert std.sys.Process.exec_sh("node --check '${pa}'") == 0i32
+    assert std.sys.Process.exec_sh("node --check '${pb}'") == 0i32
+    assert std.sys.Process.exec_sh("node --check '${p2c}'") == 0i32
+    assert std.sys.Process.exec_sh("node --check '${pl}'") == 0i32
+    let rc: i32 = std.sys.Process.exec_sh("node '${rp}' '${pc}' '${p2c}'")
+    let _ = std.sys.Fs.remove(pc)
+    let _ = std.sys.Fs.remove(pa)
+    let _ = std.sys.Fs.remove(pb)
+    let _ = std.sys.Fs.remove(p2c)
+    let _ = std.sys.Fs.remove(pl)
+    let _ = std.sys.Fs.remove(rp)
+    assert rc == 0i32
+}
