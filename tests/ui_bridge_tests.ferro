@@ -84,12 +84,15 @@ test "ub_02_strict_guard_chain_still_blocks_app_script_even_when_bridge_enabled"
         xi = xi + 1u64
     }
 
-    // Signed core micro-bridge stays lean (<= 35000 B raw / <= 14500 B gzip), covers full Studio 120fps shell interactions,
-    // and plugs in the independently signed Studio JS-Lab extension via window.__ferroBridge!
+    // Signed 3-tier bridge stays lean: Core <= 30000 B raw / <= 12500 B gz9, Framing <= 16384 B raw, Lab <= 6144 B raw.
+    let framing: str = signed_framing_bridge_script()
+    let framing_sig: str = signed_framing_bridge_script_sha256()
     let lab: str = signed_studio_lab_bridge_script()
     let lab_sig: str = signed_studio_lab_bridge_script_sha256()
-    assert script.len() >= 1000u64 && script.len() <= 38400u64
+    assert script.len() >= 1000u64 && script.len() <= 30000u64
+    assert framing.len() >= 1000u64 && framing.len() <= 16384u64
     assert lab.len() >= 1000u64 && lab.len() <= 6144u64
+    assert framing_sig.len() == 64u64 && framing_sig != sig && framing_sig != lab_sig
     assert lab_sig.len() == 64u64 && lab_sig != sig
     assert script.contains("__ferroBridgeLoaded") && script.contains("__ferroBridge")
     assert script.contains("data-action")
@@ -217,6 +220,7 @@ test "ub_05_reactive_feed_bus_scope_isolation_and_cmdk_tokens" {
 
 test "ub_06_full_studio_interactions_nav_duallist_kanban_chat_presets_and_tips" {
     let script: str = signed_ui_bridge_script()
+    let framing: str = signed_framing_bridge_script()
     let lab: str = signed_studio_lab_bridge_script()
     assert script.contains("__ferro-bridge-css")
     assert script.contains(".ui-nav-item") && script.contains(".ui-transfer") && script.contains(".kb-card")
@@ -224,34 +228,34 @@ test "ub_06_full_studio_interactions_nav_duallist_kanban_chat_presets_and_tips" 
     assert script.contains("data-drawer-open") && script.contains("data-drawer-close")
     assert script.contains(".ui-callout") && script.contains("diff.file") && script.contains("notif.filter")
     assert lab.contains("data-js-store-op") && lab.contains("data-js-pipe-run")
-    assert script.contains("data-split-axis") && script.contains("data-rail-item") && script.contains("data-pane-toggle")
-    assert script.contains("data-dock-tab") && script.contains("data-dock-close") && script.contains("data-dock-add") && script.contains("data-dock-max")
-    assert script.contains("data-mdi-win") && script.contains("data-mdi-drag") && script.contains("data-mdi-min") && script.contains("data-mdi-close")
-    assert script.contains("data-layout-preset") && script.contains("data-adaptive-nav")
-    assert script.contains("data-cdock-tab") && script.contains("data-cdock-toggle") && script.contains("data-mdf-item")
-    assert script.contains("data-sheet-open") && script.contains("data-sheet-close") && script.contains("data-peek-toggle") && script.contains("data-peek-item")
-    assert script.contains("data-split-side") && script.contains("data-canvas-zoom") && script.contains("data-canvas-stage") && script.contains("data-canvas-pct")
-    assert script.contains("data-tile-span") && script.contains("data-tile-move") && script.contains("data-ws-nav") && script.contains("data-ws-step-btn")
-    assert script.contains("data-split-vis") && script.contains("data-split-reset")
-    assert script.contains("data-tw-split") && script.contains("data-tw-tab") && script.contains("data-tw-close")
-    assert script.contains("data-spy-link") && script.contains("data-spy-sec") && script.contains("data-cf-copilot")
-    assert script.contains("data-rb-tab") && script.contains("data-rb-collapse") && script.contains("data-rd-toggle")
-    assert script.contains("data-rd-close") && script.contains("data-rd-item") && script.contains("data-bp-width") && script.contains("data-bp-stage")
-    assert script.contains("data-pg-cat") && script.contains("data-pg-group") && script.contains("data-cmp-mode") && script.contains("data-dh-toggle")
-    assert script.contains("data-ns-cat") && script.contains("data-ns-item") && script.contains("data-cd-cols") && script.contains("data-pf-act")
-    assert script.contains("data-cr-nav") && script.contains("data-cr-dot") && script.contains("data-tb-filter") && script.contains("data-tb-scope") && script.contains("data-sa-os")
-    assert script.contains("data-tl-scale") && script.contains("data-tl-cols") && script.contains("data-dk-all") && script.contains("data-dk-count")
-    assert script.contains("data-vs-zoom") && script.contains("data-vs-orient")
-    assert script.contains("data-sh-dock") && script.contains("data-sh-toggle") && script.contains("data-sl-density") && script.contains("data-md-mode")
-    assert script.contains("data-fsg-zen") && script.contains("data-dpl-grp") && script.contains("data-dpl-id") && script.contains("data-dpl-card")
-    assert script.contains("data-wsp-env") && script.contains("data-wsp-pane") && script.contains("data-wsp-ratio") && script.contains("data-ratio")
-    assert script.contains("data-sbm-path") && script.contains("sbm-cnt") && script.contains("sbm-view") && script.contains("data-sbm-count")
-    assert script.contains("data-grd-gap") && script.contains("data-gap") && script.contains("data-stk-jump") && script.contains("data-stk-sec")
+    assert script.contains("data-split-axis") && framing.contains("data-rail-item") && framing.contains("data-pane-toggle")
+    assert framing.contains("data-dock-tab") && framing.contains("data-dock-close") && framing.contains("data-dock-add") && framing.contains("data-dock-max")
+    assert script.contains("data-mdi-win") && script.contains("data-mdi-drag") && framing.contains("data-mdi-min") && framing.contains("data-mdi-close")
+    assert framing.contains("data-layout-preset") && framing.contains("data-adaptive-nav")
+    assert framing.contains("data-cdock-tab") && framing.contains("data-cdock-toggle") && framing.contains("data-mdf-item")
+    assert framing.contains("data-sheet-open") && framing.contains("data-sheet-close") && framing.contains("data-peek-toggle") && framing.contains("data-peek-item")
+    assert script.contains("data-split-side") && framing.contains("data-canvas-zoom") && framing.contains("data-canvas-stage") && framing.contains("data-canvas-pct")
+    assert framing.contains("data-tile-span") && framing.contains("data-tile-move") && framing.contains("data-ws-nav") && framing.contains("data-ws-step-btn")
+    assert framing.contains("data-split-vis") && framing.contains("data-split-reset")
+    assert framing.contains("data-tw-split") && framing.contains("data-tw-tab") && framing.contains("data-tw-close")
+    assert framing.contains("data-spy-link") && framing.contains("data-spy-sec") && framing.contains("data-cf-copilot")
+    assert framing.contains("data-rb-tab") && framing.contains("data-rb-collapse") && framing.contains("data-rd-toggle")
+    assert framing.contains("data-rd-close") && framing.contains("data-rd-item") && framing.contains("data-bp-width") && framing.contains("data-bp-stage")
+    assert framing.contains("data-pg-cat") && framing.contains("data-pg-group") && framing.contains("data-cmp-mode") && framing.contains("data-dh-toggle")
+    assert framing.contains("data-ns-cat") && framing.contains("data-ns-item") && framing.contains("data-cd-cols") && framing.contains("data-pf-act")
+    assert framing.contains("data-cr-nav") && framing.contains("data-cr-dot") && framing.contains("data-tb-filter") && framing.contains("data-tb-scope") && framing.contains("data-sa-os")
+    assert framing.contains("data-tl-scale") && framing.contains("data-tl-cols") && framing.contains("data-dk-all") && framing.contains("data-dk-count")
+    assert framing.contains("data-vs-zoom") && framing.contains("data-vs-orient")
+    assert framing.contains("data-sh-dock") && framing.contains("data-sh-toggle") && framing.contains("data-sl-density") && framing.contains("data-md-mode")
+    assert framing.contains("data-fsg-zen") && framing.contains("data-dpl-grp") && framing.contains("data-dpl-id") && framing.contains("data-dpl-card")
+    assert framing.contains("data-wsp-env") && framing.contains("data-wsp-pane") && framing.contains("data-wsp-ratio") && framing.contains("data-ratio")
+    assert framing.contains("data-sbm-path") && framing.contains("sbm-cnt") && framing.contains("sbm-view") && framing.contains("data-sbm-count")
+    assert framing.contains("data-grd-gap") && framing.contains("data-gap") && framing.contains("data-stk-jump") && framing.contains("data-stk-sec")
     assert script.contains("tags.sel") && script.contains("view.mode")
     assert script.contains("__ferro-tip") && script.contains("__ferro-toast")
     let p: str = "/tmp/fp_ub06_bridge.js"
     let rp: str = "/tmp/fp_ub06_runner.js"
-    assert std.sys.Fs.write_str(p, "${script}\n${lab}")
+    assert std.sys.Fs.write_str(p, "${script}\n${framing}\n${lab}")
     assert std.sys.Fs.write_str(rp, "const fs=require('fs'),vm=require('vm');\nconst src=fs.readFileSync(process.argv[2],'utf8');\nconst listeners={}, byId={};\nconst mkCls=(init=[])=>{const s=new Set(init);return{contains:k=>s.has(k),add:k=>s.add(k),remove:k=>s.delete(k),toggle:(k,f)=>{if(f===undefined)f=!s.has(k);f?s.add(k):s.delete(k);return f;}};};\nconst mk=(tag,id,attrs={},cls=[])=>{const e={tag,id:id||'',type:attrs.type||'',value:attrs.value||'',checked:!!attrs.checked,disabled:false,hidden:false,innerHTML:'',textContent:attrs.text||'',style:{_p:{},setProperty(k,v){this._p[k]=v;}},className:cls.join(' '),classList:mkCls(cls),dataset:{},children:[],parentElement:null,closest(s){let n=this;while(n){if(n._m&&n._m(s))return n;n=n.parentElement;}return null;},appendChild(c){if(c.parentElement){const i=c.parentElement.children.indexOf(c);if(i>=0)c.parentElement.children.splice(i,1);}c.parentElement=this;this.children.push(c);if(c.id)byId[c.id]=c;return c;},remove(){if(this.parentElement){const i=this.parentElement.children.indexOf(this);if(i>=0)this.parentElement.children.splice(i,1);this.parentElement=null;}if(this.id)delete byId[this.id];},focus(){},scrollIntoView(){this._scr=1;},scrollTo(){this._scr=1;},getAttribute(k){return Object.prototype.hasOwnProperty.call(attrs,k)?attrs[k]:null;},setAttribute(k,v){attrs[k]=v;},querySelector(s){return this.querySelectorAll(s)[0]||null;},querySelectorAll(s){const out=[];const walk=n=>{for(const c of n.children){if(c._m&&c._m(s))out.push(c);walk(c);}};walk(this);return out;},contains:()=>false};if(id)byId[id]=e;return e;};\nconst match1=(el,p)=>{p=p.trim();if(!p)return false;if(p==='*')return true;const parts=p.split(/\\s+/);if(parts.length>1){if(!match1(el,parts[parts.length-1]))return false;let anc=el.parentElement;for(let i=parts.length-2;i>=0;i--){while(anc&&!match1(anc,parts[i]))anc=anc.parentElement;if(!anc)return false;anc=anc.parentElement;}return true;}if(p.startsWith('#'))return el.id===p.slice(1);if(p.includes('[')&&p.endsWith(']')){const br=p.indexOf('[');if(br>0&&!match1(el,p.slice(0,br)))return false;const m=p.slice(br+1,-1).match(/^([^=]+)(?:=\"([^\"]*)\")?$/);if(!m)return false;const v=el.getAttribute(m[1]);return m[2]!==undefined?v===m[2]:v!==null;}if(p.startsWith('.'))return p.slice(1).split('.').every(c=>el.classList.contains(c));return el.tag===p;};\nconst wire=e=>{e._m=s=>s.split(',').some(p=>match1(e,p));return e;};\nconst head=wire(mk('head','h')),body=wire(mk('body','b'));\nconst split=wire(mk('div','sp',{},['ui-split'])),nav=wire(mk('div','nv',{},['ui-nav'])),n0=wire(mk('div','n0',{text:'All Controls'},['ui-nav-item','active'])),n1=wire(mk('div','n1',{text:'Metrics'},['ui-nav-item'])),ctr=wire(mk('div','ct',{},['ui-center'])),sec0=wire(mk('div','s0',{text:'Intro'})),sec1=wire(mk('section','s1',{text:'Metrics Panel'}));\nnav.appendChild(n0);nav.appendChild(n1);ctr.appendChild(sec0);ctr.appendChild(sec1);split.appendChild(nav);split.appendChild(ctr);body.appendChild(split);\nconst dg=wire(mk('div','dg',{},['ui-dg'])),row0=wire(mk('div','dr0',{},['dg-row'])),row1=wire(mk('div','dr1',{},['dg-row'])),selbar=wire(mk('div','sb',{},['ui-selbar'])),sbCnt=wire(mk('span','sbc',{text:'0 rows selected'},['sb-cnt'])),clrBtn=wire(mk('button','clr',{'data-action':'clear_sel',text:'Clear'}));\nselbar.appendChild(sbCnt);selbar.appendChild(clrBtn);dg.appendChild(row0);dg.appendChild(row1);body.appendChild(selbar);body.appendChild(dg);\nconst pg=wire(mk('div','pg',{},['dg-pager'])),pgCur=wire(mk('span','pgc',{text:'1 / 10'},['dg-pg-cur'])),pgRng=wire(mk('span','pgr',{text:'1–4 of 40 rows'},['dg-pager-range'])),pgNext=wire(mk('button','pgn',{text:'›'},['dg-pg-btn']));\npg.appendChild(pgCur);pg.appendChild(pgRng);pg.appendChild(pgNext);body.appendChild(pg);\nconst tr=wire(mk('div','tr',{},['ui-transfer'])),pL=wire(mk('div','pL',{},['ui-tr-pane'])),hL=wire(mk('div','hL',{},['ui-tr-hdr'])),cL=wire(mk('span','cL',{text:'2'},['dg-num'])),lL=wire(mk('div','lL',{},['ui-tr-list'])),it1=wire(mk('div','i1',{text:'Alpha'},['ui-tr-item'])),it2=wire(mk('div','i2',{text:'Beta'},['ui-tr-item'])),btns=wire(mk('div','tb',{},['ui-tr-btns'])),mvR=wire(mk('button','mvR',{text:'›'})),pR=wire(mk('div','pR',{},['ui-tr-pane'])),hR=wire(mk('div','hR',{},['ui-tr-hdr'])),cR=wire(mk('span','cR',{text:'2'},['dg-num'])),lR=wire(mk('div','lR',{},['ui-tr-list'])),it3=wire(mk('div','i3',{text:'Gamma'},['ui-tr-item'])),it4=wire(mk('div','i4',{text:'Delta'},['ui-tr-item']));\nhL.appendChild(cL);lL.appendChild(it1);lL.appendChild(it2);pL.appendChild(hL);pL.appendChild(lL);btns.appendChild(mvR);hR.appendChild(cR);lR.appendChild(it3);lR.appendChild(it4);pR.appendChild(hR);pR.appendChild(lR);tr.appendChild(pL);tr.appendChild(btns);tr.appendChild(pR);body.appendChild(tr);\nconst kb=wire(mk('div','kb',{},['kb-board'])),kc0=wire(mk('div','kc0',{},['kb-col'])),kw0=wire(mk('span','kw0',{text:'1 / 3'},['kb-wip'])),kcs0=wire(mk('div','kcs0',{},['kb-cards'])),card=wire(mk('div','kcd',{text:'Task'},['kb-card'])),kc1=wire(mk('div','kc1',{},['kb-col'])),kw1=wire(mk('span','kw1',{text:'0 / 3'},['kb-wip'])),kcs1=wire(mk('div','kcs1',{},['kb-cards']));\nkcs0.appendChild(card);kc0.appendChild(kw0);kc0.appendChild(kcs0);kc1.appendChild(kw1);kc1.appendChild(kcs1);kb.appendChild(kc0);kb.appendChild(kc1);body.appendChild(kb);\nconst chat=wire(mk('div','ch',{},['ui-chat'])),cmp=wire(mk('div','cp',{},['ui-composer'])),cin=wire(mk('textarea','cin',{value:'2 + 2'},['ui-comp-in'])),sbtn=wire(mk('button','sbtn',{text:'Send'}));\ncmp.appendChild(cin);cmp.appendChild(sbtn);body.appendChild(chat);body.appendChild(cmp);\nconst rEx=wire(mk('input','rex',{'data-js-reactive-expr':'1',value:''})),rRad=wire(mk('input','rrd',{'data-js-radius':'1',value:'24'})),rOut=wire(mk('span','rou',{'data-js-reactive-out':'1'})),rPre=wire(mk('button','rpr',{'data-js-reactive-preset':'clamp(radius, 2, 16)',text:'clamp(radius, 2, 16)'}));\nbody.appendChild(rEx);body.appendChild(rRad);body.appendChild(rOut);body.appendChild(rPre);\nconst tipEl=wire(mk('div','tip',{'data-tip':'p50: 12 ms'}));body.appendChild(tipEl);\nconst actBtn=wire(mk('button','ab',{'data-action':'ping',text:'Ping Host'}));body.appendChild(actBtn);\nconst doc={head,body,documentElement:{setAttribute:()=>{},getAttribute:()=>'ferro'},activeElement:null,addEventListener:(ev,fn)=>{listeners[ev]=fn;},createElement:t=>wire(mk(t)),getElementById:id=>byId[id]||null,querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s)};\nconst ctx={window:{},document:doc,JSON,String,Number,Date,Math,Function,WeakMap,performance:{now:()=>1},setTimeout:()=>{},CustomEvent:function(n,o){this.name=n;this.detail=o&&o.detail;},dispatchEvent:()=>{}};ctx.window=ctx;\nvm.runInNewContext(src,ctx);\nlisteners.click({target:n1});if(!n1.classList.contains('active')||n0.classList.contains('active')||!sec1._scr)process.exit(2);\nlisteners.click({target:row0});if(!row0.classList.contains('is-selected')||!sbCnt.textContent.includes('1 row selected'))process.exit(3);\nlisteners.click({target:clrBtn});if(row0.classList.contains('is-selected')||!sbCnt.textContent.includes('0 rows'))process.exit(4);\nlisteners.click({target:pgNext});if(!pgCur.textContent.startsWith('2 / 10')||!pgRng.textContent.startsWith('5'))process.exit(5);\nlisteners.click({target:it1});listeners.click({target:mvR});if(cL.textContent!=='1'||cR.textContent!=='3')process.exit(6);\nlisteners.click({target:card});if(kw0.textContent!=='0 / 3'||kw1.textContent!=='1 / 3')process.exit(7);\nlisteners.click({target:sbtn});if(chat.children.length!==2||!chat.children[1].innerHTML.includes('4'))process.exit(8);\nlisteners.click({target:rPre});if(rEx.value!=='clamp(radius, 2, 16)'||rOut.textContent!=='16')process.exit(9);\nlisteners.pointermove({target:tipEl,clientX:100,clientY:120});if(!byId['__ferro-tip']||byId['__ferro-tip'].textContent!=='p50: 12 ms')process.exit(10);\nlisteners.click({target:actBtn});if(!byId['__ferro-toast']||!byId['__ferro-toast'].children.length)process.exit(11);\n")
     assert std.sys.Process.exec_sh("node --check '${p}'") == 0i32
     let rc: i32 = std.sys.Process.exec_sh("node '${rp}' '${p}'")
@@ -287,7 +291,7 @@ test "ub_08_store_timetravel_pipeline_shortcircuit_and_tagpicker" {
 }
 
 test "ub_09_appframe_vsplit_docktabs_rail_and_pane_toggles" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub09_bridge.js"
     let rp: str = "/tmp/fp_ub09_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -300,7 +304,7 @@ test "ub_09_appframe_vsplit_docktabs_rail_and_pane_toggles" {
 }
 
 test "ub_10_mdi_drag_focus_layout_presets_and_adaptive_nav" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub10_bridge.js"
     let rp: str = "/tmp/fp_ub10_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -313,7 +317,7 @@ test "ub_10_mdi_drag_focus_layout_presets_and_adaptive_nav" {
 }
 
 test "ub_11_consoledock_tabs_collapse_and_masterdetail_frame" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub11_bridge.js"
     let rp: str = "/tmp/fp_ub11_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -326,7 +330,7 @@ test "ub_11_consoledock_tabs_collapse_and_masterdetail_frame" {
 }
 
 test "ub_12_sheetmodal_and_splitdrawer_peek_rail" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub12_bridge.js"
     let rp: str = "/tmp/fp_ub12_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -339,7 +343,7 @@ test "ub_12_sheetmodal_and_splitdrawer_peek_rail" {
 }
 
 test "ub_13_splitter3_right_handle_and_canvas_viewport_zoom" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub13_bridge.js"
     let rp: str = "/tmp/fp_ub13_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -352,7 +356,7 @@ test "ub_13_splitter3_right_handle_and_canvas_viewport_zoom" {
 }
 
 test "ub_14_tilegrid_wizardshell_and_splittoolbar" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub14_bridge.js"
     let rp: str = "/tmp/fp_ub14_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -365,7 +369,7 @@ test "ub_14_tilegrid_wizardshell_and_splittoolbar" {
 }
 
 test "ub_15_tabwindow_scrollspy_and_commandheader" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub15_bridge.js"
     let rp: str = "/tmp/fp_ub15_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -378,7 +382,7 @@ test "ub_15_tabwindow_scrollspy_and_commandheader" {
 }
 
 test "ub_16_ribbon_rdrawer_and_bpdeck" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub16_bridge.js"
     let rp: str = "/tmp/fp_ub16_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -391,7 +395,7 @@ test "ub_16_ribbon_rdrawer_and_bpdeck" {
 }
 
 test "ub_17_propgrid_comparesplit_and_dockhost" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub17_bridge.js"
     let rp: str = "/tmp/fp_ub17_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -404,7 +408,7 @@ test "ub_17_propgrid_comparesplit_and_dockhost" {
 }
 
 test "ub_18_navshell_carddeck_and_pinframe" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub18_bridge.js"
     let rp: str = "/tmp/fp_ub18_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -421,8 +425,8 @@ test "ub_19_pluggable_studio_lab_bridge" {
     let core_sig: str = signed_ui_bridge_script_sha256()
     let lab: str = signed_studio_lab_bridge_script()
     let lab_sig: str = signed_studio_lab_bridge_script_sha256()
-    // 1. Lean core: <= 35000 B raw, zero lab demo handlers leaking into core, independent 64-hex SHA-256 digests
-    assert core.len() <= 38400u64 && lab.len() <= 6144u64
+    // 1. Lean core: <= 30000 B raw, zero lab demo handlers leaking into core, independent 64-hex SHA-256 digests
+    assert core.len() <= 30000u64 && lab.len() <= 6144u64
     assert core_sig.len() == 64u64 && lab_sig.len() == 64u64 && core_sig != lab_sig
     assert core.contains("__ferroBridge") && !core.contains("data-js-") && !core.contains("E_JS_DENIED_API")
     assert lab.contains("__ferroLabLoaded") && lab.contains("data-js-store-op") && lab.contains("data-js-pipe-run") && lab.contains("data-js-run-reactive")
@@ -450,7 +454,7 @@ test "ub_19_pluggable_studio_lab_bridge" {
 }
 
 test "ub_20_carousel_toolband_and_safearea" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub20_bridge.js"
     let rp: str = "/tmp/fp_ub20_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -463,7 +467,7 @@ test "ub_20_carousel_toolband_and_safearea" {
 }
 
 test "ub_21_timeline_cdeck_and_viewportstage" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub21_bridge.js"
     let rp: str = "/tmp/fp_ub21_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -476,7 +480,7 @@ test "ub_21_timeline_cdeck_and_viewportstage" {
 }
 
 test "ub_22_shelf_swimlane_and_mdframe" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub22_bridge.js"
     let rp: str = "/tmp/fp_ub22_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -489,7 +493,7 @@ test "ub_22_shelf_swimlane_and_mdframe" {
 }
 
 test "ub_23_focusstage_duallookup_and_wsswitch" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub23_bridge.js"
     let rp: str = "/tmp/fp_ub23_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -502,7 +506,7 @@ test "ub_23_focusstage_duallookup_and_wsswitch" {
 }
 
 test "ub_24_crumbshell_gridmatrix_and_stickystack" {
-    let script: str = signed_ui_bridge_script()
+    let script: str = "${signed_ui_bridge_script()}\n${signed_framing_bridge_script()}"
     let p: str = "/tmp/fp_ub24_bridge.js"
     let rp: str = "/tmp/fp_ub24_runner.js"
     assert std.sys.Fs.write_str(p, script)
@@ -510,6 +514,42 @@ test "ub_24_crumbshell_gridmatrix_and_stickystack" {
     assert std.sys.Process.exec_sh("node --check '${p}'") == 0i32
     let rc: i32 = std.sys.Process.exec_sh("node '${rp}' '${p}'")
     let _ = std.sys.Fs.remove(p)
+    let _ = std.sys.Fs.remove(rp)
+    assert rc == 0i32
+}
+
+test "ub_25_pluggable_framing_bridge" {
+    let core: str = signed_ui_bridge_script()
+    let core_sig: str = signed_ui_bridge_script_sha256()
+    let framing: str = signed_framing_bridge_script()
+    let framing_sig: str = signed_framing_bridge_script_sha256()
+    let lab_sig: str = signed_studio_lab_bridge_script_sha256()
+    // 1. Independent 3-tier budgets, zero lab or framing handler leakage into core
+    assert core.len() <= 30000u64 && framing.len() <= 16384u64
+    assert core_sig.len() == 64u64 && framing_sig.len() == 64u64
+    assert core_sig != framing_sig && framing_sig != lab_sig && core_sig != lab_sig
+    assert core.contains("__ferroBridge") && !core.contains("data-js-") && !core.contains("E_JS_DENIED_API")
+    assert !core.contains("data-sbm-path") && !core.contains("data-sa-os") && !core.contains("data-bp-width") && !core.contains("data-tl-scale")
+    assert framing.contains("__ferroFramingLoaded") && framing.contains("data-sbm-path") && framing.contains("data-sa-os") && framing.contains("data-bp-width") && framing.contains("data-tl-scale")
+    // 2. Kernel signature gate rejects tampered framing digest and accepts valid digest
+    let k: PluggerContainer = ub_make_container(true)
+    let sh: MockShell = MockShell.new("mock-ub-framing")
+    assert match inject_signed_ui_bridge(mut k, mut sh, core, core_sig) { .Ok(_) => true, .Err(_) => false }
+    assert match inject_signed_ui_bridge(mut k, mut sh, "${framing} ", framing_sig) { .Err(e) => e.contains("E_BRIDGE_BAD_SIG"), .Ok(_) => false }
+    assert match inject_signed_ui_bridge(mut k, mut sh, framing, framing_sig) { .Ok(_) => true, .Err(_) => false }
+    assert sh.eval_count == 2u64
+    // 3. Standalone core runs cleanly, and double-loading framing is idempotent and activates 4 framing shells
+    let pc: str = "/tmp/fp_ub25_core.js"
+    let pf: str = "/tmp/fp_ub25_framing.js"
+    let rp: str = "/tmp/fp_ub25_runner.js"
+    assert std.sys.Fs.write_str(pc, core)
+    assert std.sys.Fs.write_str(pf, framing)
+    assert std.sys.Fs.write_str(rp, "const fs=require('fs'),vm=require('vm');\nconst core=fs.readFileSync(process.argv[2],'utf8'),framing=fs.readFileSync(process.argv[3],'utf8');\nconst listeners={},byId={};\nconst mkCls=(init=[])=>{const s=new Set(init);return{contains:k=>s.has(k),add:k=>s.add(k),remove:k=>s.delete(k),toggle:(k,f)=>{if(f===undefined)f=!s.has(k);f?s.add(k):s.delete(k);return f;}};};\nconst mk=(tag,id,attrs={},cls=[])=>{const e={tag,id:id||'',type:attrs.type||'',value:attrs.value||'',checked:!!attrs.checked,disabled:false,hidden:!!attrs.hidden,innerHTML:'',textContent:attrs.text||'',style:{display:'',width:'',height:'',flex:'',_p:{},setProperty(k,v){this._p[k]=v;}},className:cls.join(' '),classList:mkCls(cls),dataset:{},children:[],parentElement:null,closest(s){let n=this;while(n){if(n._m&&n._m(s))return n;n=n.parentElement;}return null;},appendChild(c){c.parentElement=this;this.children.push(c);if(c.id)byId[c.id]=c;return c;},remove(){if(this.parentElement){const i=this.parentElement.children.indexOf(this);if(i>=0)this.parentElement.children.splice(i,1);this.parentElement=null;}if(this.id)delete byId[this.id];},focus(){},getAttribute(k){return Object.prototype.hasOwnProperty.call(attrs,k)?attrs[k]:null;},setAttribute(k,v){attrs[k]=v;},querySelector(s){return this.querySelectorAll(s)[0]||null;},querySelectorAll(s){const out=[];const walk=n=>{for(const c of n.children){if(c._m&&c._m(s))out.push(c);walk(c);}};walk(this);return out;},contains:()=>false};if(id)byId[id]=e;return e;};\nconst match1=(el,p)=>{p=p.trim();if(!p)return false;const parts=p.split(/\\s+/);if(parts.length>1){if(!match1(el,parts[parts.length-1]))return false;let anc=el.parentElement;for(let i=parts.length-2;i>=0;i--){while(anc&&!match1(anc,parts[i]))anc=anc.parentElement;if(!anc)return false;anc=anc.parentElement;}return true;}if(p.startsWith('#'))return el.id===p.slice(1);if(p.includes('[')&&p.endsWith(']')){const br=p.indexOf('[');if(br>0&&!match1(el,p.slice(0,br)))return false;const re=/\\[([^=\\]]+)(?:=\"([^\"]*)\")?\\]/g;let m,any=false;while((m=re.exec(p.slice(br)))){any=true;const v=el.getAttribute(m[1]);if(m[2]!==undefined?v!==m[2]:v===null)return false;}return any;}if(p.startsWith('.'))return p.slice(1).split('.').every(c=>el.classList.contains(c));return el.tag===p;};\nconst wire=e=>{e._m=s=>s.split(',').some(p=>match1(e,p));return e;};\nconst body=wire(mk('body','b'));\n// SplitBreadcrumbShell\nconst sbm=wire(mk('section','sbm',{},['ui-crumbshell'])),cnt=wire(mk('span','cnt',{'data-sbm-count':'',text:'42'},['sbm-count'])),c0=wire(mk('button','c0',{'data-sbm-path':'root','data-sbm-cnt':'42','aria-current':'page'},['sbm-crumb','active'])),c1=wire(mk('button','c1',{'data-sbm-path':'shells','data-sbm-cnt':'9','aria-current':'false'},['sbm-crumb'])),v0=wire(mk('div','v0',{'data-sbm-view':'root'},['sbm-view','is-active'])),v1=wire(mk('div','v1',{'data-sbm-view':'shells',hidden:true},['sbm-view']));\n[cnt,c0,c1,v0,v1].forEach(x=>sbm.appendChild(x));body.appendChild(sbm);\n// SafeAreaShellFrame\nconst sa=wire(mk('section','sa',{'data-os':'macos'},['ui-safeshell'])),oL=wire(mk('button','oL',{'data-sa-os':'linux','aria-pressed':'false'},['sb-tog']));\nsa.appendChild(oL);body.appendChild(sa);\n// BreakpointDeck\nconst bp=wire(mk('section','bp',{},['ui-bpdeck'])),bM=wire(mk('button','bM',{'data-bp-width':'390px','aria-pressed':'false'},['sb-tog'])),bSt=wire(mk('div','bSt',{'data-bp-stage':''},['bp-stage']));\n[bM,bSt].forEach(x=>bp.appendChild(x));body.appendChild(bp);\n// TimelineGridFrame\nconst tl=wire(mk('section','tl',{'data-scale':'week'},['ui-timeline'])),tS=wire(mk('button','tS',{'data-tl-scale':'sprint','aria-pressed':'false'},['sb-tog'])),tC=wire(mk('div','tC',{'data-tl-cols':''})),sp1=wire(mk('span','sp1',{text:'W1'}));tC.appendChild(sp1);[tS,tC].forEach(x=>tl.appendChild(x));body.appendChild(tl);\nconst doc={body,documentElement:{setAttribute:()=>{},getAttribute:()=>'ferro'},activeElement:null,addEventListener:(ev,fn)=>{listeners[ev]=fn;},createElement:t=>wire(mk(t)),getElementById:id=>byId[id]||null,querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s)};\nconst ctx={window:{},document:doc,JSON,String,Number,Date,Math,Function,WeakMap,performance:{now:()=>1},setTimeout:()=>{},CustomEvent:function(n,o){this.name=n;this.detail=o&&o.detail;},dispatchEvent:()=>{}};ctx.window=ctx;\nvm.runInNewContext(core,ctx);if(!ctx.__ferroBridge||ctx.__ferroFramingLoaded)process.exit(2);\nvm.runInNewContext(framing,ctx);vm.runInNewContext(framing,ctx);if(!ctx.__ferroFramingLoaded)process.exit(3);\nlisteners.click({target:c1});if(!c1.classList.contains('active')||cnt.textContent!=='9'||!v1.classList.contains('is-active')||v0.hidden!==true)process.exit(4);\nlisteners.click({target:oL});if(sa.getAttribute('data-os')!=='linux'||!oL.classList.contains('active'))process.exit(5);\nlisteners.click({target:bM});if(bSt.style.width!=='390px'||!bM.classList.contains('active'))process.exit(6);\nlisteners.click({target:tS});if(tl.getAttribute('data-scale')!=='sprint'||sp1.textContent!=='S1')process.exit(7);\n")
+    assert std.sys.Process.exec_sh("node --check '${pc}'") == 0i32
+    assert std.sys.Process.exec_sh("node --check '${pf}'") == 0i32
+    let rc: i32 = std.sys.Process.exec_sh("node '${rp}' '${pc}' '${pf}'")
+    let _ = std.sys.Fs.remove(pc)
+    let _ = std.sys.Fs.remove(pf)
     let _ = std.sys.Fs.remove(rp)
     assert rc == 0i32
 }
