@@ -13,11 +13,20 @@ permissions:
 
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.1.0
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.4.0
     with:
-      ferro-version: "0.3.0"
+      ferro-version: "0.5.1"
+      workflows-ref: v1.4.0
       plugin-path: plugin
       marketplace: Helms-AI/ferro-marketplace
       pure-ferro-dirs: "src/plugger tests"
       prebuild: 'mkdir -p target/release && "$FERRO_BIN" build --plugger src/architect/architect.lock src/architect/main.ferro -o target/release/ferro-architect'
+    secrets: inherit
+  backmerge:
+    needs: [ferro]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.4.0
     secrets: inherit
