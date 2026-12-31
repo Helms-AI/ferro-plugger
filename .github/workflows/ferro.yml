@@ -13,9 +13,9 @@ permissions:
 
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.0.3
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.1.0
     with:
-      ferro-version: "0.2.0"
+      ferro-version: "0.3.0"
       plugin-path: plugin
       marketplace: Helms-AI/ferro-marketplace
       pure-ferro-dirs: "src/plugger tests"

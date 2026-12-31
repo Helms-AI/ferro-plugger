@@ -66,8 +66,8 @@ pub fn lookup_provider_catalog(name: str) -> ProviderCatalogEntry {
 pub fn resolve_ferro_compiler() -> str {
     let e: str = std.sys.Env.var("FERRO_BIN")
     if e.len() > 0u64 { return e }
-    if std.sys.Fs.exists("/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro") {
-        return "/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro"
+    if std.sys.Fs.exists("/Users/ryan/GitHub/helms-ai/ferro/target/release/ferro") {
+        return "/Users/ryan/GitHub/helms-ai/ferro/target/release/ferro"
     }
     "ferro"
 }

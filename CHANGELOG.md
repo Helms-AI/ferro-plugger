@@ -5,6 +5,21 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+### Added
+- **Pure-Ferro Atomic Design & Acyclic Layer Auditor (`ferro-architect audit-atomic [--json] [dir]`)**:
+  - `AT001`: enforces strictly 1 primary component per `.ferro` file under `atoms/`, `molecules/`, `organisms/`, `templates/`, and `pages/`, and rejects legacy bundled directories/files (`controls/`, `containers/`, `layout_milestone*`, `templates/catalog.ferro`, `gauges.ferro`).
+  - `AT002`: builds the cross-file symbol/reference graph across tiers 1..5 to reject upward atomic dependencies and DFS-detected dependency cycles.
+  - `AT003`: enforces full `ThemeTokens` parameterization on atoms (rejects ignored `_t`/`_tokens: ThemeTokens` and hardcoded 6-digit hex colors in string emitters).
+  - `AT004`: enforces clean naming hygiene and zero internal org-ops CLI coupling inside public `src/`.
+- **Component Scaffolder (`ferro-architect scaffold-component --tier <t> --domain <d> --name <slug> [--out <dir>] [--json]`)**: generates a compliant 1-component-per-file `.ferro` component parameterized via `ControlBase` + `AtomThemeOverride` + `ThemeTokens` plus matching test file.
+- **MCP tools**: exposed `plugger_audit_atomic` and `plugger_scaffold_component` via `ferro-architect mcp` stdio JSON-RPC 2.0.
+
+### Changed
+- Aligned version lockstep across `VERSION`, all 5 `plugin/**/plugin.json` manifests, `src/architect/main.ferro`, and `src/architect/mcp.ferro` to `0.5.0`.
+- Updated CI workflow (`ferro-ci-plugin.yml@v1.1.0`) and compiler fallback path to `ferro 0.3.0`.
+
 ## [0.4.0] - 2026-12-30
 
 ### Added

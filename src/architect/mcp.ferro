@@ -47,7 +47,7 @@ priv fn mcp_emit_error(id_raw: str, code: str, msg: str) {
 }
 
 priv fn mcp_tools_list_json() -> str {
-    "{\"tools\":[{\"name\":\"plugger_analyze\",\"description\":\"Analyze ferro-plugger workspace layers and LOC\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_context\",\"description\":\"Return token-budgeted @ferro/shell@1 or @ferro/template@1 contract card\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"target\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_governance\",\"description\":\"Run single-pass AST governance rules (G001-G004)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_audit_ui\",\"description\":\"Run unified G001-G004 + A001-A009 + WCAG AA UI audit\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_scaffold_template\",\"description\":\"Scaffold a pure-Ferro @ferro/template@1 app\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"template\":{\"type\":\"string\"},\"theme\":{\"type\":\"string\"},\"out\":{\"type\":\"string\"}},\"required\":[\"template\",\"out\"]}},{\"name\":\"plugger_switch\",\"description\":\"Switch target provider or template in plugger.lock with SHA-256 receipt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"lock\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"},\"provider\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}},\"required\":[\"target\",\"provider\"]}},{\"name\":\"plugger_rollback\",\"description\":\"Idempotently restore plugger.lock from a SHA-256 receipt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"receipt_id\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}},\"required\":[\"receipt_id\"]}},{\"name\":\"plugger_verify\",\"description\":\"Run governance + ferro check --json --plugger\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"target\":{\"type\":\"string\"},\"lock\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_tck\",\"description\":\"Build and run @ferro/shell@1 6-check TCK\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"lock\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_matrix\",\"description\":\"Cross-compile hello_shell across macOS/Linux/Win64/WASM32/TUI\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}}]}"
+    "{\"tools\":[{\"name\":\"plugger_analyze\",\"description\":\"Analyze ferro-plugger workspace layers and LOC\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_context\",\"description\":\"Return token-budgeted @ferro/shell@1 or @ferro/template@1 contract card\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"target\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_governance\",\"description\":\"Run single-pass AST governance rules (G001-G004)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_audit_ui\",\"description\":\"Run unified G001-G004 + A001-A009 + WCAG AA UI audit\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_audit_atomic\",\"description\":\"Run pure-Ferro Atomic Design & acyclic layer audit (AT001-AT004)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_scaffold_component\",\"description\":\"Scaffold a theme-parameterized 1-component-per-file atomic component\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"tier\":{\"type\":\"string\"},\"domain\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"out\":{\"type\":\"string\"}},\"required\":[\"tier\",\"name\"]}},{\"name\":\"plugger_scaffold_template\",\"description\":\"Scaffold a pure-Ferro @ferro/template@1 app\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"template\":{\"type\":\"string\"},\"theme\":{\"type\":\"string\"},\"out\":{\"type\":\"string\"}},\"required\":[\"template\",\"out\"]}},{\"name\":\"plugger_switch\",\"description\":\"Switch target provider or template in plugger.lock with SHA-256 receipt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"lock\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"},\"provider\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}},\"required\":[\"target\",\"provider\"]}},{\"name\":\"plugger_rollback\",\"description\":\"Idempotently restore plugger.lock from a SHA-256 receipt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"receipt_id\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}},\"required\":[\"receipt_id\"]}},{\"name\":\"plugger_verify\",\"description\":\"Run governance + ferro check --json --plugger\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"target\":{\"type\":\"string\"},\"lock\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_tck\",\"description\":\"Build and run @ferro/shell@1 6-check TCK\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"lock\":{\"type\":\"string\"},\"root\":{\"type\":\"string\"}}}},{\"name\":\"plugger_matrix\",\"description\":\"Cross-compile hello_shell across macOS/Linux/Win64/WASM32/TUI\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"root\":{\"type\":\"string\"}}}}]}"
 }
 
 priv fn mcp_delegate_cli(self_exe: str, args_str: str) -> str {
@@ -59,19 +59,25 @@ priv fn mcp_delegate_cli(self_exe: str, args_str: str) -> str {
 }
 
 priv fn mcp_handle_tool_call(self_exe: str, id_raw: str, line: str) {
+    let args_pos: u64 = line.find("\"arguments\"")
+    let args_json: str = if args_pos < line.len() { plug_str_slice(line, args_pos, line.len()) } else { line }
     let tname: str = json_extract_str_field(line, "name")
-    let root: str = json_extract_str_field(line, "root")
-    let target: str = json_extract_str_field(line, "target")
-    let lock_p: str = json_extract_str_field(line, "lock")
-    let prov: str = json_extract_str_field(line, "provider")
-    let rid: str = json_extract_str_field(line, "receipt_id")
-    let tmpl: str = json_extract_str_field(line, "template")
-    let theme: str = json_extract_str_field(line, "theme")
-    let out_p: str = json_extract_str_field(line, "out")
+    let root: str = json_extract_str_field(args_json, "root")
+    let target: str = json_extract_str_field(args_json, "target")
+    let lock_p: str = json_extract_str_field(args_json, "lock")
+    let prov: str = json_extract_str_field(args_json, "provider")
+    let rid: str = json_extract_str_field(args_json, "receipt_id")
+    let tmpl: str = json_extract_str_field(args_json, "template")
+    let theme: str = json_extract_str_field(args_json, "theme")
+    let tier: str = json_extract_str_field(args_json, "tier")
+    let domain: str = json_extract_str_field(args_json, "domain")
+    let cname: str = json_extract_str_field(args_json, "name")
+    let out_p: str = json_extract_str_field(args_json, "out")
 
     if !arch_is_safe_arg(self_exe) || !arch_is_safe_arg(root) || !arch_is_safe_arg(target)
         || !arch_is_safe_arg(lock_p) || !arch_is_safe_arg(prov) || !arch_is_safe_arg(rid)
-        || !arch_is_safe_arg(tmpl) || !arch_is_safe_arg(theme) || !arch_is_safe_arg(out_p) {
+        || !arch_is_safe_arg(tmpl) || !arch_is_safe_arg(theme) || !arch_is_safe_arg(tier)
+        || !arch_is_safe_arg(domain) || !arch_is_safe_arg(out_p) {
         mcp_emit_error(id_raw, "-32602", "unsafe argument rejected")
         return ()
     }
@@ -91,6 +97,19 @@ priv fn mcp_handle_tool_call(self_exe: str, id_raw: str, line: str) {
     } else if tname == "plugger_audit_ui" {
         cmd_args = "audit-ui --json"
         if root.len() > 0u64 { cmd_args.push(" --root '"); cmd_args.push(root); cmd_args.push("'") }
+    } else if tname == "plugger_audit_atomic" {
+        cmd_args = "audit-atomic --json"
+        if root.len() > 0u64 { cmd_args.push(" --root '"); cmd_args.push(root); cmd_args.push("'") }
+    } else if tname == "plugger_scaffold_component" {
+        if !arch_is_safe_arg(cname) {
+            mcp_emit_error(id_raw, "-32602", "unsafe argument rejected")
+            return ()
+        }
+        cmd_args = "scaffold-component --json"
+        if tier.len() > 0u64 { cmd_args.push(" --tier '"); cmd_args.push(tier); cmd_args.push("'") }
+        if domain.len() > 0u64 { cmd_args.push(" --domain '"); cmd_args.push(domain); cmd_args.push("'") }
+        if cname.len() > 0u64 { cmd_args.push(" --name '"); cmd_args.push(cname); cmd_args.push("'") }
+        if out_p.len() > 0u64 { cmd_args.push(" --out '"); cmd_args.push(out_p); cmd_args.push("'") }
     } else if tname == "plugger_scaffold_template" {
         cmd_args = "scaffold-template --json"
         if tmpl.len() > 0u64 { cmd_args.push(" --template '"); cmd_args.push(tmpl); cmd_args.push("'") }
@@ -147,7 +166,7 @@ pub fn cmd_mcp(self_exe: str) -> u8 {
                 if method == "initialize" {
                     mcp_emit_result(
                         id_raw,
-                        "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"ferro-architect\",\"version\":\"0.4.0\"}}",
+                        "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"ferro-architect\",\"version\":\"0.5.0\"}}",
                     )
                 } else if method == "tools/list" {
                     mcp_emit_result(id_raw, mcp_tools_list_json())
