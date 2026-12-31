@@ -1,0 +1,129 @@
+// Ferro Plugger — Atomic Design & Acyclic Layer Auditor + Component Scaffolder CLI/MCP Tests.
+namespace plugger.tests;
+
+priv fn aa_t_resolve_ferro_bin() -> str {
+    let b: str = std.sys.Env.var("FERRO_BIN")
+    if b.len() > 0u64 { return b }
+    if std.sys.Fs.exists("/Users/ryan/GitHub/helms-ai/ferro/target/release/ferro") {
+        return "/Users/ryan/GitHub/helms-ai/ferro/target/release/ferro"
+    }
+    "ferro"
+}
+
+priv fn aa_t_ensure_bin() -> str {
+    let bin: str = "target/release/ferro-architect"
+    if std.sys.Fs.exists(bin) { return bin }
+    let _ = std.sys.Process.exec_sh("mkdir -p target/release")
+    let fbin: str = aa_t_resolve_ferro_bin()
+    let rc: i32 = std.sys.Process.exec_sh("'${fbin}' build --plugger src/architect/architect.lock src/architect/main.ferro -o '${bin}' >/dev/null 2>&1")
+    assert rc == 0i32
+    bin
+}
+
+priv fn aa_t_write(path: str, content: str) {
+    assert std.sys.Fs.write_str(path, content)
+}
+
+test "aa_01_clean_atomic_tree_and_scaffold_pass" {
+    let bin: str = aa_t_ensure_bin()
+    let root: str = "/tmp/fp_aa01_clean"
+    let _ = std.sys.Process.exec_sh("rm -rf '${root}' && mkdir -p '${root}/src/ui/atoms/actions' '${root}/src/ui/molecules/forms' '${root}/src/ui/organisms/data' '${root}/src/ui/templates' '${root}/src/ui/pages'")
+    aa_t_write("${root}/src/ui/atoms/actions/button.ferro", "namespace ui;\npub struct UiButton { pub label: str }\nimpl CustomControl for UiButton {\n    fn render_html(self, t: ThemeTokens) -> str { let c: Rgb = t.text_primary; self.label }\n}\n")
+    aa_t_write("${root}/src/ui/molecules/forms/form_field.ferro", "namespace ui;\npub struct FormField { pub btn: UiButton }\nimpl CustomControl for FormField {\n    fn render_html(self, t: ThemeTokens) -> str { self.btn.render_html(t) }\n}\n")
+    aa_t_write("${root}/src/ui/organisms/data/data_table.ferro", "namespace ui;\npub struct DataTable { pub field: FormField }\nimpl CustomControl for DataTable {\n    fn render_html(self, t: ThemeTokens) -> str { self.field.render_html(t) }\n}\n")
+    aa_t_write("${root}/src/ui/templates/dashboard.ferro", "namespace ui;\npub struct DashboardTemplate { pub table: DataTable }\nimpl UiTemplate for DashboardTemplate {\n    fn render_html(self, t: ThemeTokens) -> str { self.table.render_html(t) }\n}\n")
+    aa_t_write("${root}/src/ui/pages/dashboard_page.ferro", "namespace ui;\npub struct DashboardPage { pub tmpl: DashboardTemplate }\nimpl UiPage for DashboardPage {\n    fn render_html(self, t: ThemeTokens) -> str { self.tmpl.render_html(t) }\n}\n")
+
+    let sc_out: str = std.sys.Process.capture_sh("'${bin}' scaffold-component --tier atom --domain actions --name pulse_button --out '${root}' --json")
+    assert sc_out.contains("\"ok\":true")
+    assert sc_out.contains("\"component_type\":\"PulseButton\"")
+    assert std.sys.Fs.exists("${root}/src/ui/atoms/actions/pulse_button.ferro")
+    assert std.sys.Fs.exists("${root}/tests/pulse_button_tests.ferro")
+
+    let out_p: str = "/tmp/fp_aa01_out.json"
+    let rc: i32 = std.sys.Process.exec_sh("'${bin}' audit-atomic --json '${root}' > '${out_p}'")
+    let j: str = std.sys.Fs.read_str(out_p)
+    let _ = std.sys.Process.exec_sh("rm -rf '${root}' '${out_p}'")
+    if rc != 0i32 || !j.contains("\"ok\":true") {
+        std.sys.Stdio.write_err("FAIL aa_01 rc=${rc} out=${j}\n")
+        assert false
+    }
+    assert j.contains("\"schema_version\":1")
+    assert j.contains("\"bundled_files\":0")
+    assert j.contains("\"layer_violations\":0")
+    assert j.contains("\"cycles\":0")
+    assert j.contains("\"unparameterized_atoms\":0")
+    assert j.contains("\"org_coupling_hits\":0")
+}
+
+test "aa_02_catches_at001_bundled_files_and_grab_bags" {
+    let bin: str = aa_t_ensure_bin()
+    let root: str = "/tmp/fp_aa02_at001"
+    let _ = std.sys.Process.exec_sh("rm -rf '${root}' && mkdir -p '${root}/src/ui/atoms/actions' '${root}/src/ui/controls' '${root}/src/charts'")
+    aa_t_write("${root}/src/ui/atoms/actions/two.ferro", "namespace ui;\npub struct One { pub id: str }\nimpl CustomControl for One { fn control_kind(self) -> str { \"a\" } }\npub struct Two { pub id: str }\nimpl CustomControl for Two { fn control_kind(self) -> str { \"b\" } }\n")
+    aa_t_write("${root}/src/ui/controls/layout_milestone_72.ferro", "namespace ui;\npub struct M72 { pub id: str }\n")
+    aa_t_write("${root}/src/charts/gauges.ferro", "namespace charts;\npub struct Radial { pub v: u64 }\n")
+
+    let out_p: str = "/tmp/fp_aa02_out.json"
+    let rc: i32 = std.sys.Process.exec_sh("'${bin}' audit-atomic --json '${root}' > '${out_p}'")
+    let j: str = std.sys.Fs.read_str(out_p)
+    let _ = std.sys.Process.exec_sh("rm -rf '${root}' '${out_p}'")
+    assert rc != 0i32
+    assert j.contains("\"ok\":false")
+    assert j.contains("\"rule\":\"AT001\"")
+    assert j.contains("two.ferro")
+    assert j.contains("layout_milestone_72.ferro")
+    assert j.contains("gauges.ferro")
+}
+
+test "aa_03_catches_at002_upward_ref_and_cycle" {
+    let bin: str = aa_t_ensure_bin()
+    let root: str = "/tmp/fp_aa03_at002"
+    let _ = std.sys.Process.exec_sh("rm -rf '${root}' && mkdir -p '${root}/src/ui/atoms/actions' '${root}/src/ui/molecules/forms'")
+    aa_t_write("${root}/src/ui/atoms/actions/bad_atom.ferro", "namespace ui;\npub struct BadAtom { pub m: SearchForm }\nimpl CustomControl for BadAtom { fn control_kind(self) -> str { \"bad\" } }\n")
+    aa_t_write("${root}/src/ui/molecules/forms/search_form.ferro", "namespace ui;\npub struct SearchForm { pub a: BadAtom }\nimpl CustomControl for SearchForm { fn control_kind(self) -> str { \"sf\" } }\n")
+
+    let out_p: str = "/tmp/fp_aa03_out.json"
+    let rc: i32 = std.sys.Process.exec_sh("'${bin}' audit-atomic --json '${root}' > '${out_p}'")
+    let j: str = std.sys.Fs.read_str(out_p)
+    let _ = std.sys.Process.exec_sh("rm -rf '${root}' '${out_p}'")
+    if rc == 0i32 || !j.contains("\"rule\":\"AT002\"") || !j.contains("upward atomic dependency") || !j.contains("cyclical atomic dependency") {
+        std.sys.Stdio.write_err("FAIL aa_03 rc=${rc} out=${j}\n")
+        assert false
+    }
+    assert j.contains("\"ok\":false")
+}
+
+test "aa_04_catches_at003_and_at004" {
+    let bin: str = aa_t_ensure_bin()
+    let root: str = "/tmp/fp_aa04_34"
+    let _ = std.sys.Process.exec_sh("rm -rf '${root}' && mkdir -p '${root}/src/ui/atoms/actions'")
+    let bad_tag: str = "g"
+    bad_tag.push("of")
+    aa_t_write("${root}/src/ui/atoms/actions/unthemed.ferro", "namespace ui;\n// ${bad_tag} helper\npub struct Unthemed { pub id: str }\nimpl CustomControl for Unthemed {\n    fn render_html(self, _t: ThemeTokens) -> str { \"<div style=\\\"color:#ff0000\\\"></div>\" }\n}\n")
+
+    let out_p: str = "/tmp/fp_aa04_out.json"
+    let rc: i32 = std.sys.Process.exec_sh("'${bin}' audit-atomic --json '${root}' > '${out_p}'")
+    let j: str = std.sys.Fs.read_str(out_p)
+    let _ = std.sys.Process.exec_sh("rm -rf '${root}' '${out_p}'")
+    if rc == 0i32 || !j.contains("\"rule\":\"AT003\"") || !j.contains("\"rule\":\"AT004\"") || !j.contains("#ff0000") {
+        std.sys.Stdio.write_err("FAIL aa_04 rc=${rc} out=${j}\n")
+        assert false
+    }
+    assert j.contains("\"ok\":false")
+}
+
+test "aa_05_mcp_exposes_audit_atomic_and_scaffold_component" {
+    let bin: str = aa_t_ensure_bin()
+    let req_p: str = "/tmp/fp_aa05_in.jsonl"
+    let resp_p: str = "/tmp/fp_aa05_out.jsonl"
+    let reqs: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"plugger_audit_atomic\",\"arguments\":{\"root\":\".\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"plugger_scaffold_component\",\"arguments\":{\"tier\":\"atom\",\"domain\":\"actions\",\"name\":\"mcp_chip\",\"out\":\"/tmp/fp_aa05_sc\"}}}\n"
+    aa_t_write(req_p, reqs)
+    assert std.sys.Process.exec_sh("'${bin}' mcp < '${req_p}' > '${resp_p}'") == 0i32
+    let vrc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const lines=fs.readFileSync('${resp_p}','utf8').trim().split('\\n').map(l=>JSON.parse(l)); const names=lines[0].result.tools.map(t=>t.name); if(!names.includes('plugger_audit_atomic')||!names.includes('plugger_scaffold_component')) process.exit(2); const a=JSON.parse(lines[1].result.content[0].text); if(!a.ok||a.schema_version!==1) process.exit(3); const s=JSON.parse(lines[2].result.content[0].text); if(!s.ok||s.component_type!=='McpChip'||!fs.existsSync('/tmp/fp_aa05_sc/src/ui/atoms/actions/mcp_chip.ferro')) process.exit(4);\"")
+    if vrc != 0i32 {
+        std.sys.Stdio.write_err("FAIL aa_05 vrc=${vrc} resp=${std.sys.Fs.read_str(resp_p)}\n")
+    }
+    let _ = std.sys.Process.exec_sh("rm -rf '${req_p}' '${resp_p}' /tmp/fp_aa05_sc")
+    assert vrc == 0i32
+}

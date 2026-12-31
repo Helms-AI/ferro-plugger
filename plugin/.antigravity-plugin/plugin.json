@@ -1,6 +1,6 @@
 {
   "name": "ferro-plugger",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "description": "AI-native pluggable microkernel and ferro-architect CLI + 8-tool MCP server for Ferro apps (governance, context cards, atomic lockfile switching, rollback, TCK, multi-OS matrix).",
   "author": "Helms AI",
   "repository": "https://github.com/Helms-AI/ferro-plugger",
