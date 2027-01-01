@@ -16,4 +16,4 @@ const find = <T extends HTMLElement>(id: string, kind: new () => T): T => {
   if (!(element instanceof kind)) throw new Error(`The page has no #${id}`);
   return element;
 };
-startBench({ tool: find('tool', HTMLElement), head: find('head', HTMLImageElement), tray: find('tray', HTMLElement), output: find('output', HTMLElement), command: find('command', HTMLElement), says: find('says', HTMLElement) });
+startBench({ ends: find('ends', HTMLElement), worker: find('worker', HTMLElement), output: find('output', HTMLElement), command: find('command', HTMLElement), says: find('says', HTMLElement) });

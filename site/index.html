@@ -7,40 +7,57 @@
     <title>Ferro Plugger: one program, many ends</title>
     <meta name="description" content="Ferro Plugger builds one Ferro program as a desktop window, a terminal program, a web page or a service. You change a lockfile, not the code." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" as="image" type="image/avif" href="/images/end-window.avif" media="(min-aspect-ratio: 1/1)" />
     <script type="module" src="/src/main.ts"></script>
   </head>
-  <body data-theme="light">
+  <body data-theme="dark">
     <a class="skip" href="#main">Skip to content</a>
     <main id="main">
       <section class="hero" id="top">
         <header class="bar">
-          <a class="name" href="#main"><svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M6 6H52L46 19H20V45H46L52 58H6Z"/><path fill="currentColor" d="M24 23H61L54 41H24Z"/></svg>Ferro Plugger</a>
+          <a class="name" href="#main"><svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M6 6H52L46 19H20V45H46L52 58H6Z"/><path fill="#dc2626" d="M24 23H61L54 41H24Z"/></svg>Ferro Plugger</a>
           <nav aria-label="Site"><a href="#shells">Shells</a><a href="#seal">The seal</a><a href="docs/">Docs</a><a href="https://github.com/Helms-AI/ferro-plugger">Source</a></nav>
         </header>
         <div class="opening">
           <h1>One program. Swap the end.</h1>
-          <div><p class="lead">Build the same Ferro code as a window, a terminal program, a web page or a service.</p><p><a class="button" href="#install">Install</a></p></div>
+          <p class="lead">Build the same Ferro code as a window, a terminal program, a web page or a service.</p>
+          <a class="button" href="#install">Install</a>
         </div>
-        <div class="bench">
-          <div class="tool" id="tool"><img class="head" id="head" src="/images/head-window.avif" alt="" width="830" height="348" /><img class="handle" src="/images/handle.avif" alt="A knurled steel tool handle with a changeable head." width="1187" height="220" /></div>
-          <div class="tray" id="tray" role="group" aria-label="Choose what the program becomes"><button type="button" data-shell="window" aria-pressed="true"><img src="/images/head-window.avif" alt="" width="830" height="348" draggable="false" /><span>A window</span></button><button type="button" data-shell="terminal" aria-pressed="false"><img src="/images/head-terminal.avif" alt="" width="830" height="368" draggable="false" /><span>A terminal</span></button><button type="button" data-shell="web" aria-pressed="false"><img src="/images/head-web.avif" alt="" width="830" height="397" draggable="false" /><span>A web page</span></button><button type="button" data-shell="service" aria-pressed="false"><img src="/images/head-service.avif" alt="" width="830" height="317" draggable="false" /><span>A service</span></button></div>
+        <div class="choose">
+          <fieldset class="ends" id="ends">
+            <legend>Fit another end</legend>
+            <label><input type="radio" name="shell" value="window" checked /><span>A window</span></label>
+            <label><input type="radio" name="shell" value="terminal" /><span>A terminal</span></label>
+            <label><input type="radio" name="shell" value="web" /><span>A web page</span></label>
+            <label><input type="radio" name="shell" value="service" /><span>A service</span></label>
+          </fieldset>
+          <p id="says" aria-live="polite">A Mac window, in 34 KB.</p>
         </div>
-        <div class="result">
-          <pre class="command" tabindex="0" aria-label="Build command"><code id="command">ferro build --plugger plugger.lock hello.ferro -o hello</code></pre>
-          <div class="output" id="output">
-            <img data-for="window" src="/images/window.avif" alt="A Mac window titled Hello. It says: Hello from one program." width="1440" height="904" />
-            <pre data-for="terminal" tabindex="0" hidden><code>$ ./hello
+        <figure class="worker" id="worker" data-shell="window">
+          <picture data-end="window" data-on><source media="(max-aspect-ratio: 1/1)" srcset="/images/end-window-tall.avif" type="image/avif" width="900" height="1600" /><img src="/images/end-window.avif" alt="A small worker holds a long steel handle. Its head is the Ferro Plugger mark, a steel socket with a glowing crimson plug. The end of the handle is shaped like a window." width="1920" height="1080" fetchpriority="high" /></picture>
+          <picture data-end="terminal"><source media="(max-aspect-ratio: 1/1)" srcset="/images/end-terminal-tall.avif" type="image/avif" width="900" height="1600" /><img src="/images/end-terminal.avif" alt="" width="1920" height="1080" /></picture>
+          <picture data-end="web"><source media="(max-aspect-ratio: 1/1)" srcset="/images/end-web-tall.avif" type="image/avif" width="900" height="1600" /><img src="/images/end-web.avif" alt="" width="1920" height="1080" /></picture>
+          <picture data-end="service"><source media="(max-aspect-ratio: 1/1)" srcset="/images/end-service-tall.avif" type="image/avif" width="900" height="1600" /><img src="/images/end-service.avif" alt="" width="1920" height="1080" /></picture>
+          <div class="pane" data-pane="window" aria-hidden="true">Hello from one program</div>
+          <div class="pane" data-pane="terminal" aria-hidden="true"><b>+--- Hello ---+</b><br />| Hello from one program<br /><b>+------------------------+</b></div>
+          <span class="spark" aria-hidden="true"></span>
+        </figure>
+      </section>
+
+      <section class="result">
+        <div class="words"><h2>This is what came out</h2><p>The code stays the same. Only the build command changes. Choose another end above to see its result here.</p><pre class="command" tabindex="0" aria-label="Build command"><code id="command">ferro build --plugger plugger.lock hello.ferro -o hello</code></pre></div>
+        <div class="output" id="output">
+          <img data-for="window" src="/images/window.avif" alt="A Mac window titled Hello. It says: Hello from one program." width="1440" height="904" />
+          <pre data-for="terminal" tabindex="0" hidden><code>$ ./hello
 <b>+--- Hello ---+</b>
 | Hello from one program
 <b>+------------------------+</b></code></pre>
-            <iframe data-for="web" title="The program, running on this page" sandbox="" hidden></iframe>
-            <pre data-for="service" tabindex="0" hidden><code>$ ./hello
+          <iframe data-for="web" title="The program, running on this page" sandbox="" hidden></iframe>
+          <pre data-for="service" tabindex="0" hidden><code>$ ./hello
 <b>GET /health</b>
 HTTP/1.0 200 application/json
 {"schema_version":1,"ok":true,"status":"healthy",
  "backend":"ferro-daemon-service","target":"service-daemon"}</code></pre>
-          </div>
-          <p id="says" aria-live="polite">A Mac window, in 34 KB.</p>
         </div>
       </section>
 
@@ -74,9 +91,10 @@ pub fn main() -&gt; u8 {
       </section>
 
       <section class="shells" id="shells">
+        <figure class="belt"><img src="/images/belt.avif" alt="The worker walks along with a handle over its shoulder and a belt full of tool ends." width="1920" height="1080" loading="lazy" /></figure>
         <div class="words"><h2>Nine shells to choose from</h2><p>We ran five of them to make this page. The other four we compiled but did not run.</p></div>
         <ul>
-          <li class="big"><h3>Mac window</h3><p>A native window with a web view inside. The whole program is 34 KB.</p><img src="/images/head-window.avif" alt="" width="830" height="348" loading="lazy" /><a href="docs/window/">Window</a></li>
+          <li class="big"><h3>Mac window</h3><p>A native window with a web view inside. The whole program is 34 KB.</p><a href="docs/window/">Window</a></li>
           <li><h3>SwiftUI app</h3><p>Ferro does the work. A Swift app draws it.</p><a href="docs/window/#a-swiftui-app">SwiftUI</a></li>
           <li><h3>Terminal</h3><p>Shows the text in any terminal, and takes typed commands.</p><a href="docs/terminal/">Terminal</a></li>
           <li><h3>Web page</h3><p>WebAssembly. Choose it above and it runs on this page.</p><a href="docs/web/">Web page</a></li>
@@ -88,8 +106,8 @@ pub fn main() -&gt; u8 {
         </ul>
       </section>
 
-      <section class="seal" id="seal" data-theme="dark" data-scene>
-        <div class="plates" role="img" aria-label="Ten steel plates side by side. One is out of line and glowing hot."><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <section class="seal" id="seal">
+        <figure><img src="/images/seal.avif" alt="The worker bends over ten steel plates in a row and points at the one that glows." width="1920" height="1080" loading="lazy" /></figure>
         <div class="words">
           <h2>One file changed. It shows.</h2>
           <p>The terminal shell is ten source files under one SHA-256 seal. We added a single comment to one of them, and the check failed.</p>
@@ -101,7 +119,7 @@ pub fn main() -&gt; u8 {
       </section>
 
       <section class="swap">
-        <div class="words"><h2>Try a swap, then take it back</h2><p>Each swap leaves a receipt. Hand the receipt back and the lockfile returns to exactly what it was, byte for byte.</p><p><a href="docs/swap/">Swapping and undoing</a></p></div>
+        <div class="words"><img src="/images/undo.avif" alt="The worker holds up a screen and a globe, two ends for the same handle." width="1200" height="800" loading="lazy" /><h2>Try a swap, then take it back</h2><p>Each swap leaves a receipt. Hand the receipt back and the lockfile returns to exactly what it was, byte for byte.</p><p><a href="docs/swap/">Swapping and undoing</a></p></div>
         <ol>
           <li><h3>Look first</h3><pre tabindex="0"><code>ferro-architect plan --target macos-arm64 --provider shell-tui</code></pre><p>Says what would change. Nothing does.</p></li>
           <li><h3>Swap</h3><pre tabindex="0"><code>ferro-architect switch --target macos-arm64 --provider shell-tui</code></pre><p>Writes the lockfile and answers with <code>rcpt-49ea83b11949ee37</code>.</p></li>
@@ -109,7 +127,7 @@ pub fn main() -&gt; u8 {
         </ol>
       </section>
 
-      <section class="rules" data-theme="dark">
+      <section class="rules">
         <div class="words"><h2>Four rules keep the ends apart</h2><p>Your coding agent can run the same checks. The plugin gives it 12 tools, from reading a contract to testing a shell.</p><p><a href="docs/mcp/">What an agent can do</a></p></div>
         <dl>
           <div><dt><code>G001</code></dt><dd>Everything is written in Ferro. Only the host templates may use another language.</dd></div>
@@ -135,7 +153,7 @@ pub fn main() -&gt; u8 {
         </div>
       </section>
     </main>
-    <footer data-theme="dark">
+    <footer>
       <p>Ferro Plugger is written in Ferro.</p>
       <nav aria-label="More"><a href="docs/">Docs</a><a href="docs/commands/">Commands</a><a href="https://github.com/Helms-AI/ferro-plugger">Source</a><a href="https://github.com/Helms-AI/ferro">Ferro</a></nav>
     </footer>
