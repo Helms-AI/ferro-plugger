@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// MARK: - @ferro/theme@1 Wire Contract
+// MARK: - Resolved SwiftUI IR tokens
 
 /// Typed wire DTO matching `ferro-ui`'s `swiftui-ir` JSON schema v1 `theme` object.
 public struct FerroThemeTokensDTO: Decodable, Sendable, Equatable {
@@ -96,80 +96,6 @@ public struct FerroThemeTokensDTO: Decodable, Sendable, Equatable {
         self.radiusLg = radiusLg
     }
 
-    // MARK: - 6 Official @ferro/theme@1 Presets
-
-    public static let ferro = FerroThemeTokensDTO(
-        id: "ferro", name: "Ferro", isDark: true,
-        bgCanvas: "#0b0d12", bgSurface: "#131720", bgElevated: "#1c212e",
-        borderSubtle: "#272e3f", borderStrong: "#3e4860",
-        textPrimary: "#f1f5f9", textSecondary: "#a1adbf", textMuted: "#7c879b",
-        accent: "#dc2626", accentFg: "#ffffff",
-        success: "#34d399", warning: "#fbbf24", danger: "#f87171"
-    )
-
-    public static let ferroLight = FerroThemeTokensDTO(
-        id: "ferro-light", name: "Ferro Light", isDark: false,
-        bgCanvas: "#f8fafc", bgSurface: "#ffffff", bgElevated: "#f1f5f9",
-        borderSubtle: "#e2e8f0", borderStrong: "#94a3b8",
-        textPrimary: "#0f172a", textSecondary: "#475569", textMuted: "#64748b",
-        accent: "#b91c1c", accentFg: "#ffffff",
-        success: "#15803d", warning: "#b45309", danger: "#b91c1c"
-    )
-
-    public static let obsidian = FerroThemeTokensDTO(
-        id: "obsidian", name: "Obsidian", isDark: true,
-        bgCanvas: "#0b0f17", bgSurface: "#121826", bgElevated: "#1b2436",
-        borderSubtle: "#243047", borderStrong: "#3b4c6e",
-        textPrimary: "#e6edf3", textSecondary: "#9fb0c8", textMuted: "#7c8ea8",
-        accent: "#38bdf8", accentFg: "#08121f",
-        success: "#34d399", warning: "#fbbf24", danger: "#f87171"
-    )
-
-    public static let paper = FerroThemeTokensDTO(
-        id: "paper", name: "Paper", isDark: false,
-        bgCanvas: "#f8fafc", bgSurface: "#ffffff", bgElevated: "#f1f5f9",
-        borderSubtle: "#e2e8f0", borderStrong: "#94a3b8",
-        textPrimary: "#0f172a", textSecondary: "#475569", textMuted: "#64748b",
-        accent: "#1d4ed8", accentFg: "#ffffff",
-        success: "#15803d", warning: "#b45309", danger: "#b91c1c"
-    )
-
-    public static let helms = FerroThemeTokensDTO(
-        id: "helms", name: "Helms", isDark: true,
-        bgCanvas: "#090d16", bgSurface: "#111827", bgElevated: "#1c2538",
-        borderSubtle: "#263248", borderStrong: "#3f5273",
-        textPrimary: "#f1f5f9", textSecondary: "#a5b4cf", textMuted: "#7b8ba6",
-        accent: "#60a5fa", accentFg: "#07101f",
-        success: "#22c55e", warning: "#f59e0b", danger: "#ef4444"
-    )
-
-    public static let highContrast = FerroThemeTokensDTO(
-        id: "high-contrast", name: "High Contrast", isDark: true,
-        bgCanvas: "#000000", bgSurface: "#0a0a0a", bgElevated: "#161616",
-        borderSubtle: "#767676", borderStrong: "#ffffff",
-        textPrimary: "#ffffff", textSecondary: "#e5e5e5", textMuted: "#cccccc",
-        accent: "#ffd400", accentFg: "#000000",
-        success: "#4ade80", warning: "#fde047", danger: "#ff6b6b",
-        radiusSm: 2, radiusMd: 4, radiusLg: 6
-    )
-
-    /// All 6 official `@ferro/theme@1` presets.
-    public static let allPresets: [FerroThemeTokensDTO] = [
-        .ferro, .ferroLight, .obsidian, .paper, .helms, .highContrast,
-    ]
-
-    /// Strategy lookup matching `ferro-ui`'s `resolve_theme_by_id`.
-    public static func preset(for id: String) -> FerroThemeTokensDTO {
-        switch id {
-        case "ferro-light": return .ferroLight
-        case "obsidian": return .obsidian
-        case "paper": return .paper
-        case "helms": return .helms
-        case "high-contrast": return .highContrast
-        default: return .ferro
-        }
-    }
-
     // MARK: - WCAG 2.1 Relative Luminance & Contrast Ratio
 
     /// Computes exact WCAG 2.1 relative luminance for a `#RRGGBB` hex string.
@@ -199,7 +125,7 @@ public struct FerroThemeTokensDTO: Decodable, Sendable, Equatable {
 
 // MARK: - Reusable Unthemed SwiftUI Environment Contract
 
-/// Pure, swappable SwiftUI theme resolved from `@ferro/theme@1` tokens.
+/// Pure, swappable SwiftUI theme built from engine-resolved IR tokens.
 /// All upstream `FerroIrView` components read exclusively from `@Environment(\.ferroTheme)`.
 public struct FerroTheme: Sendable, Equatable {
     public let id: String
@@ -273,7 +199,38 @@ public struct FerroTheme: Sendable, Equatable {
         self.spaceXl = 24
     }
 
-    public static let defaultFerro = FerroTheme(from: .ferro)
+    // Before the first render_ir, let AppKit supply adaptive semantic colors.
+    public static let defaultFerro = FerroTheme()
+
+    private init() {
+        id = "system"
+        name = "System"
+        isDark = false
+        canvas = Color(nsColor: .windowBackgroundColor)
+        surface = Color(nsColor: .controlBackgroundColor)
+        elevated = Color(nsColor: .textBackgroundColor)
+        borderSubtle = Color(nsColor: .separatorColor)
+        borderStrong = Color(nsColor: .gridColor)
+        textPrimary = Color(nsColor: .labelColor)
+        textSecondary = Color(nsColor: .secondaryLabelColor)
+        textMuted = Color(nsColor: .tertiaryLabelColor)
+        accent = Color(nsColor: .controlAccentColor)
+        accentFg = Color(nsColor: .alternateSelectedControlTextColor)
+        success = Color(nsColor: .systemGreen)
+        warning = Color(nsColor: .systemOrange)
+        danger = Color(nsColor: .systemRed)
+        displayFamily = ""
+        sansFamily = ""
+        monoFamily = ""
+        radiusSm = 6
+        radiusMd = 10
+        radiusLg = 12
+        spaceXs = 4
+        spaceSm = 8
+        spaceMd = 12
+        spaceLg = 16
+        spaceXl = 24
+    }
 
     /// True when the active theme is the AAA `high-contrast` preset.
     public var isHighContrast: Bool { id == "high-contrast" }
@@ -325,6 +282,17 @@ public struct FerroTheme: Sendable, Equatable {
     }
 }
 
+private struct FerroAppearanceKey: EnvironmentKey {
+    static let defaultValue: FerroAppearanceInput? = nil
+}
+
+extension EnvironmentValues {
+    var ferroAppearance: FerroAppearanceInput? {
+        get { self[FerroAppearanceKey.self] }
+        set { self[FerroAppearanceKey.self] = newValue }
+    }
+}
+
 private struct FerroThemeEnvironmentKey: EnvironmentKey {
     static let defaultValue: FerroTheme = .defaultFerro
 }
@@ -341,7 +309,7 @@ public extension View {
     func ferroTheme(_ theme: FerroTheme) -> some View {
         self
             .environment(\.ferroTheme, theme)
-            .preferredColorScheme(theme.isDark ? .dark : .light)
+            .preferredColorScheme(theme.id == "system" ? nil : (theme.isDark ? .dark : .light))
     }
 }
 

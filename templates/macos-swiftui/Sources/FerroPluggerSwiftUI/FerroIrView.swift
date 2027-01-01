@@ -836,7 +836,7 @@ public struct ThemedSwitch: View {
 
 // MARK: - Zero-WebView Native SwiftUI IR Interpreter
 
-/// Renders a full `FerroIrDocumentDTO` (applying its `@ferro/theme@1` tokens to `@Environment(\.ferroTheme)`).
+/// Renders a full `FerroIrDocumentDTO` (applying its engine-resolved tokens to `@Environment(\.ferroTheme)`).
 public struct FerroIrDocumentView: View {
     public let document: FerroIrDocumentDTO
     public var onAction: (FerroIrAction) -> Void

@@ -5,6 +5,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+### Added
+- The macOS SwiftUI template can follow shared appearance preferences, macOS settings and installed data-only theme packages through the SwiftUI environment and the existing shell bridge.
+
+### Changed
+- The host now uses adaptive system colors until the consumer renders its theme. The old preset lookup and palette constants moved into renderer test fixtures.
+- `scaffold-template` generates a standalone workspace pinned to `@ferro/theme@2` release `v0.3.1` and delegates color selection to the engine.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

@@ -35,9 +35,12 @@ struct FerroBridgeCommand: Encodable, Sendable {
     let checked: Bool?
     let html: String?
     let script: String?
+    let syncKind: String?
+    let payload: String?
 
     enum CodingKeys: String, CodingKey {
-        case op, id, value, checked, html, script
+        case op, id, value, checked, html, script, payload
+        case syncKind = "sync_kind"
         case actionId = "action_id"
     }
 
@@ -48,7 +51,9 @@ struct FerroBridgeCommand: Encodable, Sendable {
         value: String? = nil,
         checked: Bool? = nil,
         html: String? = nil,
-        script: String? = nil
+        script: String? = nil,
+        syncKind: String? = nil,
+        payload: String? = nil
     ) {
         self.op = op
         self.id = id
@@ -57,6 +62,8 @@ struct FerroBridgeCommand: Encodable, Sendable {
         self.checked = checked
         self.html = html
         self.script = script
+        self.syncKind = syncKind
+        self.payload = payload
     }
 }
 
@@ -105,6 +112,9 @@ final class FerroShellModel {
     var connectionState: BridgeConnectionState = .idle
     var irDocument: FerroIrDocumentDTO?
     var ferroTheme: FerroTheme = .defaultFerro
+    private(set) var appearance: FerroAppearanceInput?
+    private let appearanceSource: FerroAppearanceSource?
+    private let writer = DispatchQueue(label: "ferro.shell.commands")
     var htmlDocument: String = FerroShellModel.defaultPosterHTML
     var htmlRevision: Int = 0
     var pendingScript: String?
@@ -128,11 +138,31 @@ final class FerroShellModel {
     init() {
         let env = ProcessInfo.processInfo.environment
         let root = FerroShellModel.resolveRepoRoot(env: env)
+        appearanceSource = FerroAppearanceSource.configured(
+            environment: env, home: FileManager.default.homeDirectoryForCurrentUser
+        )
         self.repoRoot = root
         self.shellBinaryURL = env["FERRO_PLUGGER_SHELL_BIN"].map(URL.init(fileURLWithPath:))
             ?? root.appendingPathComponent("target/release/hello_shell_swiftui")
         self.architectBinaryURL = env["FERRO_ARCHITECT_BIN"].map(URL.init(fileURLWithPath:))
             ?? root.appendingPathComponent("target/release/ferro-architect")
+    }
+
+    func applyAppearance(_ input: FerroAppearanceInput) -> FerroBridgeCommand? {
+        guard input != appearance else { return nil }
+        appearance = input
+        return try? input.bridgeCommand()
+    }
+
+    func followAppearance() async {
+        guard let source = appearanceSource else { return }
+        while !Task.isCancelled {
+            let system = FerroSystemAppearance.current
+            let input = await Task.detached(priority: .utility) { source.read(system: system) }.value
+            guard !Task.isCancelled else { return }
+            if let command = applyAppearance(input) { sendCommand(command) }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        }
     }
 
     func startBridgeIfAvailable() {
@@ -162,6 +192,7 @@ final class FerroShellModel {
 
         shellProcess = proc
         stdinPipe = inPipe
+        if let command = try? appearance?.bridgeCommand() { sendCommand(command) }
         connectionState = .running
         statusNotice = nil
 
@@ -184,7 +215,9 @@ final class FerroShellModel {
 
     func stopBridge() {
         sendCommand(FerroBridgeCommand(op: "close"))
-        try? stdinPipe?.fileHandleForWriting.close()
+        if let handle = stdinPipe?.fileHandleForWriting {
+            writer.async { try? handle.close() }
+        }
         readerTask?.cancel()
         readerTask = nil
         if let proc = shellProcess, proc.isRunning {
@@ -261,9 +294,13 @@ final class FerroShellModel {
     private func sendCommand(_ command: FerroBridgeCommand) {
         guard let handle = stdinPipe?.fileHandleForWriting,
               let data = try? JSONEncoder().encode(command) else { return }
-        var payload = data
-        payload.append(0x0A)
-        try? handle.write(contentsOf: payload)
+        // A full package can exceed the pipe buffer. Serialize all commands
+        // off the UI thread so the main actor can keep draining responses.
+        writer.async {
+            var payload = data
+            payload.append(0x0A)
+            try? handle.write(contentsOf: payload)
+        }
     }
 
     private func consumeBridgeLine(_ line: String) {
@@ -369,15 +406,15 @@ final class FerroShellModel {
       body {
         margin: 0; height: 100vh; display: grid; place-items: center;
         font: 14px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
-        background: #0f141e; color: #e6edf3;
+        background: Canvas; color: CanvasText;
       }
       .poster {
         max-width: 460px; padding: 28px 32px; border-radius: 10px;
-        background: #161d2b; border: 1px solid #263248;
+        background: Field; border: 1px solid ButtonBorder;
       }
-      .meta { color: #7dd3fc; font: 12px ui-monospace, SFMono-Regular, monospace; }
+      .meta { color: LinkText; font: 12px ui-monospace, SFMono-Regular, monospace; }
       h1 { margin: 8px 0 10px; font-size: 19px; font-weight: 600; }
-      p { margin: 0; color: #9fb0c8; }
+      p { margin: 0; color: FieldText; }
     </style>
     </head>
     <body>
@@ -534,11 +571,31 @@ struct FerroPluggerContentView: View {
                 .buttonStyle(.borderedProminent)
             }
         }
+        .environment(\.ferroAppearance, model.appearance)
+        .preferredColorScheme(shellScheme)
+        .transaction { transaction in
+            if let input = model.appearance,
+               input.preferences.motion == .reduced ||
+                (input.preferences.motion == .system && input.system.reduceMotion) {
+                transaction.disablesAnimations = true
+            }
+        }
         .task {
             model.startBridgeIfAvailable()
+            await model.followAppearance()
         }
         .onDisappear {
             model.stopBridge()
+        }
+    }
+
+    private var shellScheme: ColorScheme? {
+        if model.irDocument != nil { return model.ferroTheme.isDark ? .dark : .light }
+        guard let input = model.appearance else { return nil }
+        switch input.preferences.mode {
+        case .system: return nil
+        case .dark, .highContrast: return .dark
+        case .light: return .light
         }
     }
 

@@ -133,7 +133,7 @@ pub fn cmd_scaffold_template(tmpl: str, theme: str, out_dir: str, json_mode: boo
         else { std.sys.Stdio.write_err("scaffold-template: unknown template `${tname}`\n") }
         return 1u8
     }
-    if out_dir.len() == 0u64 || !arch_is_safe_arg(out_dir) || !arch_is_safe_arg(thm) {
+    if out_dir.len() == 0u64 || !arch_is_safe_arg(out_dir) || !arch_is_safe_arg(thm) || thm.contains("/") || thm.contains("..") {
         if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"invalid or unsafe output path or theme\"}\n") }
         else { std.sys.Stdio.write_err("scaffold-template: invalid --out or --theme\n") }
         return 1u8
@@ -142,21 +142,33 @@ pub fn cmd_scaffold_template(tmpl: str, theme: str, out_dir: str, json_mode: boo
     let tests_dir: str = arch_path_join(out_dir, "tests")
     let _ = std.sys.Fs.mkdir_all(tests_dir)
 
-    let bg: str = if thm == "light" { "#ffffff" } else { "#0f1115" }
-    let surface: str = if thm == "light" { "#f3f4f6" } else { "#161b22" }
-    let fg: str = if thm == "light" { "#111827" } else { "#e6edf3" }
-    let accent: str = if thm == "light" { "#0369a1" } else { "#7dd3fc" }
+    let engine_id: str = if thm == "light" { "ferro-light" } else { thm }
+    let workspace: str = "Workspace { members: [\".\"] }\n"
+    let manifest: str = "Package {\n    name: \"app\"\n    entry: \"app.main\"\n    deps: [\n        Dep { name: \"theme\", source: .Git { url: \"github:Helms-AI/ferro-theme\", tag: \"v0.3.1\" } }\n    ]\n}\n"
+    let deps_lock: str = "Lock {\n  deps: [\n    LockedDep {\n      name: \"theme\"\n      url: \"https://github.com/Helms-AI/ferro-theme.git\"\n      version: \"0.3.1\"\n      ref: \"refs/tags/v0.3.1\"\n      commit: \"e71d330620bd3bfac2e18bce4f5603406ca23dd8\"\n      hash: \"blake3:d7ca27f9c9324a7fa06e9c0d3571e0517672aee0db110bbc7a88cb8275cb7b4c\"\n    }\n  ]\n}\n"
+    let workspace_p: str = arch_path_join(out_dir, "workspace.ferro")
+    let manifest_p: str = arch_path_join(out_dir, "package.ferro")
+    let deps_p: str = arch_path_join(out_dir, "package.lock")
+    if (std.sys.Fs.exists(workspace_p) && std.sys.Fs.read_str(workspace_p) != workspace)
+        || (std.sys.Fs.exists(manifest_p) && std.sys.Fs.read_str(manifest_p) != manifest)
+        || (std.sys.Fs.exists(deps_p) && std.sys.Fs.read_str(deps_p) != deps_lock) {
+        if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"output contains another package\"}\n") }
+        else { std.sys.Stdio.write_err("scaffold-template: output contains another package\n") }
+        return 1u8
+    }
 
     let main_src: str = "// Pure-Ferro ${tname} app scaffolded by ferro-architect (@ferro/template@1).\nnamespace app;\n\npub fn app_template_id() -> str { \"${tname}\" }\npub fn app_contract_id() -> str { \"${template_contract_id()}\" }\npub fn app_window_chrome_json() -> str { \"{\\\"title\\\":\\\"Ferro ${tname}\\\",\\\"min_width\\\":800,\\\"min_height\\\":600,\\\"titlebar\\\":\\\"unified\\\",\\\"vibrancy\\\":true,\\\"icon_token\\\":\\\"ferro\\\"}\" }\npub fn main() -> u8 { 0u8 }\n"
-    let theme_src: str = "// Ferro theme tokens (${thm}) — WCAG AA verified.\nnamespace app;\n\npub fn theme_name() -> str { \"${thm}\" }\npub fn theme_bg_hex() -> str { \"${bg}\" }\npub fn theme_surface_hex() -> str { \"${surface}\" }\npub fn theme_fg_hex() -> str { \"${fg}\" }\npub fn theme_accent_hex() -> str { \"${accent}\" }\n"
-    let test_src: str = "// Starter TDD test suite for ${tname}.\nnamespace app.tests;\n\ntest \"app_01_template_contract_and_theme\" {\n    assert app_template_id() == \"${tname}\"\n    assert app_contract_id() == \"@ferro/template@1\"\n    assert theme_name() == \"${thm}\"\n    assert theme_bg_hex().len() == 7u64\n    assert theme_fg_hex().len() == 7u64\n}\n"
+    let theme_src: str = "// @ferro/theme@2 owns preset selection and color conversion.\nnamespace app;\n\npub fn theme_name() -> str { \"${thm}\" }\npub fn app_theme() -> ThemeTokens { resolve_theme_by_id(\"${engine_id}\") }\npub fn theme_bg_hex() -> str {\n    let t: ThemeTokens = app_theme()\n    rgb_to_hex(t.bg_canvas)\n}\npub fn theme_surface_hex() -> str {\n    let t: ThemeTokens = app_theme()\n    rgb_to_hex(t.bg_surface)\n}\npub fn theme_fg_hex() -> str {\n    let t: ThemeTokens = app_theme()\n    rgb_to_hex(t.text_primary)\n}\npub fn theme_accent_hex() -> str {\n    let t: ThemeTokens = app_theme()\n    rgb_to_hex(t.accent)\n}\n"
+    let test_src: str = "namespace app.tests;\n\ntest \"app_01_template_contract_and_theme\" {\n    assert app_template_id() == \"${tname}\"\n    assert app_contract_id() == \"@ferro/template@1\"\n    assert theme_name() == \"${thm}\"\n    assert theme_contract_id() == \"@ferro/theme@2\"\n    let tokens: ThemeTokens = resolve_theme_by_id(\"${engine_id}\")\n    assert theme_bg_hex() == rgb_to_hex(tokens.bg_canvas)\n    assert theme_surface_hex() == rgb_to_hex(tokens.bg_surface)\n    assert theme_fg_hex() == rgb_to_hex(tokens.text_primary)\n    assert theme_accent_hex() == rgb_to_hex(tokens.accent)\n}\n"
 
     let main_p: str = arch_path_join(out_dir, "main.ferro")
     let theme_p: str = arch_path_join(out_dir, "theme.ferro")
     let test_p: str = arch_path_join(tests_dir, "app_tests.ferro")
     let lock_p: str = arch_path_join(out_dir, "plugger.lock")
 
-    if !std.sys.Fs.write_str(main_p, main_src) || !std.sys.Fs.write_str(theme_p, theme_src) || !std.sys.Fs.write_str(test_p, test_src) {
+    if !std.sys.Fs.write_str(workspace_p, workspace)
+        || !std.sys.Fs.write_str(manifest_p, manifest) || !std.sys.Fs.write_str(deps_p, deps_lock)
+        || !std.sys.Fs.write_str(main_p, main_src) || !std.sys.Fs.write_str(theme_p, theme_src) || !std.sys.Fs.write_str(test_p, test_src) {
         if json_mode { std.sys.Stdio.write_out("{\"schema_version\":1,\"ok\":false,\"error\":\"failed writing scaffold files\"}\n") }
         else { std.sys.Stdio.write_err("scaffold-template: failed writing files\n") }
         return 1u8
@@ -192,7 +204,7 @@ pub fn cmd_scaffold_template(tmpl: str, theme: str, out_dir: str, json_mode: boo
         arch_push_json_esc(mut out, thm)
         out.push("\",\"out\":\"")
         arch_push_json_esc(mut out, out_dir)
-        out.push("\",\"files\":[\"main.ferro\",\"theme.ferro\",\"plugger.lock\",\"tests/app_tests.ferro\"]}\n")
+        out.push("\",\"files\":[\"workspace.ferro\",\"package.ferro\",\"package.lock\",\"main.ferro\",\"theme.ferro\",\"plugger.lock\",\"tests/app_tests.ferro\"]}\n")
         std.sys.Stdio.write_out(out)
     } else {
         std.sys.Stdio.write_out("scaffolded template=${tname} theme=${thm} at ${out_dir}\n")

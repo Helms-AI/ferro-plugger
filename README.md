@@ -56,3 +56,54 @@ ferro test .
 target/release/ferro-architect governance --json
 target/release/ferro-architect matrix --json
 ```
+
+## Shared appearance on macOS
+
+Set `FERRO_SHARED_APPEARANCE=1` to let the SwiftUI host read
+`~/.config/ferro/ui/theme/appearance.json`. Set `FERRO_THEME_HOME` to an
+absolute directory to override that location. By default the host reads no
+shared files. It never writes preferences or contacts a registry.
+
+```json
+{"schema_version":1,"theme":"ada.midnight","mode":"system","density":"comfortable","motion":"system","revision":1}
+```
+
+The host checks the files and macOS settings at startup and once per second
+while the view is active. It publishes changes to SwiftUI through
+`@Environment(\.ferroAppearance)` and to the subprocess through one NDJSON
+`sys_sync` command with `sync_kind` set to `sys_sync.appearance`. Decode its
+`payload` string as JSON. Each message contains the following fields.
+
+| Field | Contents |
+| --- | --- |
+| `schema_version`, `request_id` | Version 1 and a unique request identifier |
+| `preferences` | The six fields above, including the requested mode |
+| `system` | Independent `dark`, `high_contrast` and `reduce_motion` booleans |
+| `package` | For a valid installation, `author`, `slug` and the original UTF-8 package string in `json` |
+
+For the example above the host validates `themes/ada.midnight.ferro-theme.json`
+against the proposed `@ferro/theme-schema@1` transfer format (262,144 bytes
+maximum). Missing or invalid packages fall back to `ferro` while retaining
+the other preferences. Invalid or missing preferences use system mode,
+comfortable density, system motion and revision zero. Replacing the package
+also triggers a refresh when the preference revision stays the same.
+
+The sample shell echoes the command. A consuming app passes these inputs
+to its versioned engine and returns a `render_ir` document with resolved
+theme tokens. The host uses system colors until the first render. Portable
+package resolution requires a consumer with a compatible engine.
+
+## Generate a themed application
+
+```sh
+target/release/ferro-architect scaffold-template --template workbench --theme cobalt-light --out target/starter --json
+cd target/starter
+ferro pkg fetch --frozen
+ferro check --json .
+CI=true ferro test .
+```
+
+The generated workspace pins `@ferro/theme@2` to `v0.3.1`. Use `app_theme()`
+to get the engine's `ThemeTokens`. The existing hex helpers use those same
+tokens. The `light` alias selects `ferro-light`. This release resolves
+built-ins and falls back to `ferro` for unknown IDs.
