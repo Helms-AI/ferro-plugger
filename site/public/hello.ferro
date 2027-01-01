@@ -1,0 +1,21 @@
+namespace hello;
+
+pub fn main() -> u8 {
+    let page: str = "<body style='margin:48px;font:600 44px system-ui'>Hello from one program</body>"
+    let spec: ShellWindowSpec = ShellWindowSpec {
+        title: "Hello",
+        width: 720u32,
+        height: 420u32,
+        initial_html: page,
+        headless: platform_has_flag("--headless"),
+    }
+
+    let shell: PlatformShell = platform_create_shell()
+    match shell.open(spec) {
+        .Ok(_) => shell.run_loop(),
+        .Err(reason) => {
+            platform_write_out(reason)
+            1u8
+        },
+    }
+}

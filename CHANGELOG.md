@@ -5,6 +5,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- A website with documentation in `site/`.
+
+### Changed
+- `G001` skips the product website in the top-level `site/` folder. A `site` folder anywhere else is still checked.
+
 ## [0.6.0] - 2027-01-01
 
 ### Added

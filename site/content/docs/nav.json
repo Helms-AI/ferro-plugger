@@ -1,0 +1,45 @@
+[
+  {
+    "title": "Start",
+    "pages": [
+      "install",
+      "first-app",
+      "how-it-works",
+      "limits"
+    ]
+  },
+  {
+    "title": "Choose a shell",
+    "pages": [
+      "window",
+      "terminal",
+      "web",
+      "service",
+      "other-systems"
+    ]
+  },
+  {
+    "title": "Lock and swap",
+    "pages": [
+      "lockfile",
+      "swap",
+      "rules"
+    ]
+  },
+  {
+    "title": "Build on it",
+    "pages": [
+      "contract",
+      "guard",
+      "new-shell",
+      "scaffold"
+    ]
+  },
+  {
+    "title": "Look up",
+    "pages": [
+      "commands",
+      "mcp"
+    ]
+  }
+]
