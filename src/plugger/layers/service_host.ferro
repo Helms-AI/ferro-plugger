@@ -60,26 +60,31 @@ pub fn service_handle_route<S: ShellProvider>(
         return ServiceResponse { status: if ok { 200u32 } else { 500u32 }, content_type: "application/json", body: out }
     }
     if path == "/render" || path == "/" {
-        let b: PluggerKernelBuilder = PluggerKernelBuilder.new()
-        b.with_target(target)
-        b.with_max_payload(65536u64)
-        b.with_headless(true)
-        let k: PluggerContainer = match b.build() {
-            .Ok(c) => c,
-            .Err(_) => {
-                return ServiceResponse { status: 500u32, content_type: "application/json", body: "{\"ok\":false,\"error\":\"kernel\"}" }
-            },
-        }
-        let dr: Result<PluggerEnvelope, str> = kernel_dispatch(mut k, mut sh, ShellCommand.NavigateHtml { html: html })
-        return match dr {
-            .Ok(_) => ServiceResponse { status: 200u32, content_type: "text/html; charset=utf-8", body: html },
-            .Err(e) => {
-                let err_b: str = "{\"ok\":false,\"error\":\""
-                plug_push_json_esc(mut err_b, e)
-                err_b.push("\"}")
-                ServiceResponse { status: 400u32, content_type: "application/json", body: err_b }
-            },
-        }
+        return service_render(mut sh, target, html)
     }
     ServiceResponse { status: 404u32, content_type: "application/json", body: "{\"schema_version\":1,\"ok\":false,\"error\":\"not found\"}" }
+}
+
+// Fixed render hosts can omit the route table and the independent TCK probe.
+pub fn service_render<S: ShellProvider>(mut sh: S, target: str, html: str) -> ServiceResponse {
+    let b: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    b.with_target(target)
+    b.with_max_payload(65536u64)
+    b.with_headless(true)
+    let k: PluggerContainer = match b.build() {
+        .Ok(c) => c,
+        .Err(_) => {
+            return ServiceResponse { status: 500u32, content_type: "application/json", body: "{\"ok\":false,\"error\":\"kernel\"}" }
+        },
+    }
+    let dr: Result<PluggerEnvelope, str> = kernel_dispatch(mut k, mut sh, ShellCommand.NavigateHtml { html: html })
+    match dr {
+        .Ok(_) => ServiceResponse { status: 200u32, content_type: "text/html; charset=utf-8", body: html },
+        .Err(e) => {
+            let err_b: str = "{\"ok\":false,\"error\":\""
+            plug_push_json_esc(mut err_b, e)
+            err_b.push("\"}")
+            ServiceResponse { status: 400u32, content_type: "application/json", body: err_b }
+        },
+    }
 }
