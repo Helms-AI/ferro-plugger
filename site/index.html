@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="application-name" content="Ferro Plugger" />
+    <title>Ferro Plugger: one program, many ends</title>
+    <meta name="description" content="Ferro Plugger builds one Ferro program as a desktop window, a terminal program, a web page or a service. You change a lockfile, not the code." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body data-theme="light">
+    <a class="skip" href="#main">Skip to content</a>
+    <main id="main">
+      <section class="hero" id="top">
+        <header class="bar">
+          <a class="name" href="#main"><svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M6 6H52L46 19H20V45H46L52 58H6Z"/><path fill="currentColor" d="M24 23H61L54 41H24Z"/></svg>Ferro Plugger</a>
+          <nav aria-label="Site"><a href="#shells">Shells</a><a href="#seal">The seal</a><a href="docs/">Docs</a><a href="https://github.com/Helms-AI/ferro-plugger">Source</a></nav>
+        </header>
+        <div class="opening">
+          <h1>One program. Swap the end.</h1>
+          <div><p class="lead">Build the same Ferro code as a window, a terminal program, a web page or a service.</p><p><a class="button" href="#install">Install</a></p></div>
+        </div>
+        <div class="bench">
+          <div class="tool" id="tool"><img class="head" id="head" src="/images/head-window.avif" alt="" width="830" height="348" /><img class="handle" src="/images/handle.avif" alt="A knurled steel tool handle with a changeable head." width="1187" height="220" /></div>
+          <div class="tray" id="tray" role="group" aria-label="Choose what the program becomes"><button type="button" data-shell="window" aria-pressed="true"><img src="/images/head-window.avif" alt="" width="830" height="348" draggable="false" /><span>A window</span></button><button type="button" data-shell="terminal" aria-pressed="false"><img src="/images/head-terminal.avif" alt="" width="830" height="368" draggable="false" /><span>A terminal</span></button><button type="button" data-shell="web" aria-pressed="false"><img src="/images/head-web.avif" alt="" width="830" height="397" draggable="false" /><span>A web page</span></button><button type="button" data-shell="service" aria-pressed="false"><img src="/images/head-service.avif" alt="" width="830" height="317" draggable="false" /><span>A service</span></button></div>
+        </div>
+        <div class="result">
+          <pre class="command" tabindex="0" aria-label="Build command"><code id="command">ferro build --plugger plugger.lock hello.ferro -o hello</code></pre>
+          <div class="output" id="output">
+            <img data-for="window" src="/images/window.avif" alt="A Mac window titled Hello. It says: Hello from one program." width="1440" height="904" />
+            <pre data-for="terminal" tabindex="0" hidden><code>$ ./hello
+<b>+--- Hello ---+</b>
+| Hello from one program
+<b>+------------------------+</b></code></pre>
+            <iframe data-for="web" title="The program, running on this page" sandbox="" hidden></iframe>
+            <pre data-for="service" tabindex="0" hidden><code>$ ./hello
+<b>GET /health</b>
+HTTP/1.0 200 application/json
+{"schema_version":1,"ok":true,"status":"healthy",
+ "backend":"ferro-daemon-service","target":"service-daemon"}</code></pre>
+          </div>
+          <p id="says" aria-live="polite">A Mac window, in 34 KB.</p>
+        </div>
+      </section>
+
+      <section class="program">
+        <div class="words">
+          <h2>The program never asks where it is</h2>
+          <p>It asks for a shell, opens it and runs. A lockfile decides which shell the compiler puts in, so the finished file holds no code for the others.</p>
+          <p><a href="docs/first-app/">Build this one yourself</a></p>
+        </div>
+        <pre tabindex="0" aria-label="hello.ferro"><code>namespace hello;
+
+pub fn main() -&gt; u8 {
+    let page: str = "&lt;body style='margin:48px;font:600 44px system-ui'&gt;Hello from one program&lt;/body&gt;"
+    let spec: ShellWindowSpec = ShellWindowSpec {
+        title: "Hello",
+        width: 720u32,
+        height: 420u32,
+        initial_html: page,
+        headless: platform_has_flag("--headless"),
+    }
+
+    let shell: PlatformShell = platform_create_shell()
+    match shell.open(spec) {
+        .Ok(_) =&gt; shell.run_loop(),
+        .Err(reason) =&gt; {
+            platform_write_out(reason)
+            1u8
+        },
+    }
+}</code></pre>
+      </section>
+
+      <section class="shells" id="shells">
+        <div class="words"><h2>Nine shells to choose from</h2><p>We ran five of them to make this page. The other four we compiled but did not run.</p></div>
+        <ul>
+          <li class="big"><h3>Mac window</h3><p>A native window with a web view inside. The whole program is 34 KB.</p><img src="/images/head-window.avif" alt="" width="830" height="348" loading="lazy" /><a href="docs/window/">Window</a></li>
+          <li><h3>SwiftUI app</h3><p>Ferro does the work. A Swift app draws it.</p><a href="docs/window/#a-swiftui-app">SwiftUI</a></li>
+          <li><h3>Terminal</h3><p>Shows the text in any terminal, and takes typed commands.</p><a href="docs/terminal/">Terminal</a></li>
+          <li><h3>Web page</h3><p>WebAssembly. Choose it above and it runs on this page.</p><a href="docs/web/">Web page</a></li>
+          <li><h3>Service</h3><p>No screen. It answers health and status requests.</p><a href="docs/service/">Service</a></li>
+          <li class="not"><h3>Linux, GTK 3</h3><p>Compiled, not run.</p><a href="docs/other-systems/">Linux</a></li>
+          <li class="not"><h3>Linux, GTK 4</h3><p>Compiled, not run. For Wayland.</p><a href="docs/other-systems/#linux-with-gtk-4">GTK 4</a></li>
+          <li class="not"><h3>Windows</h3><p>Compiled, not run. Uses WebView2.</p><a href="docs/other-systems/#windows">Windows</a></li>
+          <li class="not"><h3>Cloudflare Worker</h3><p>Compiled, not run.</p><a href="docs/other-systems/#cloudflare-workers">Worker</a></li>
+        </ul>
+      </section>
+
+      <section class="seal" id="seal" data-theme="dark" data-scene>
+        <div class="plates" role="img" aria-label="Ten steel plates side by side. One is out of line and glowing hot."><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="words">
+          <h2>One file changed. It shows.</h2>
+          <p>The terminal shell is ten source files under one SHA-256 seal. We added a single comment to one of them, and the check failed.</p>
+          <pre tabindex="0"><code>$ ferro-architect governance
+<b>G004</b> lockfile SHA-256 mismatch for target macos-arm64</code></pre>
+          <p>The compiler doesn’t make this check, so run it in CI. It took 6 milliseconds here.</p>
+          <p><a href="docs/lockfile/">How the seal works</a></p>
+        </div>
+      </section>
+
+      <section class="swap">
+        <div class="words"><h2>Try a swap, then take it back</h2><p>Each swap leaves a receipt. Hand the receipt back and the lockfile returns to exactly what it was, byte for byte.</p><p><a href="docs/swap/">Swapping and undoing</a></p></div>
+        <ol>
+          <li><h3>Look first</h3><pre tabindex="0"><code>ferro-architect plan --target macos-arm64 --provider shell-tui</code></pre><p>Says what would change. Nothing does.</p></li>
+          <li><h3>Swap</h3><pre tabindex="0"><code>ferro-architect switch --target macos-arm64 --provider shell-tui</code></pre><p>Writes the lockfile and answers with <code>rcpt-49ea83b11949ee37</code>.</p></li>
+          <li><h3>Undo</h3><pre tabindex="0"><code>ferro-architect rollback rcpt-49ea83b11949ee37</code></pre><p>We compared the files afterwards. They matched.</p></li>
+        </ol>
+      </section>
+
+      <section class="rules" data-theme="dark">
+        <div class="words"><h2>Four rules keep the ends apart</h2><p>Your coding agent can run the same checks. The plugin gives it 12 tools, from reading a contract to testing a shell.</p><p><a href="docs/mcp/">What an agent can do</a></p></div>
+        <dl>
+          <div><dt><code>G001</code></dt><dd>Everything is written in Ferro. Only the host templates may use another language.</dd></div>
+          <div><dt><code>G002</code></dt><dd>Only a shell may call the operating system.</dd></div>
+          <div><dt><code>G003</code></dt><dd>A shell holds nothing that belongs to another system.</dd></div>
+          <div><dt><code>G004</code></dt><dd>Every shell matches its seal in the lockfile.</dd></div>
+        </dl>
+      </section>
+
+      <section class="install" id="install">
+        <div class="words"><h2>Install</h2><p>This adds <code>ferro-architect</code>, the command that checks and swaps shells. To build programs you also need <a href="docs/install/#what-you-need">the Ferro compiler</a>.</p></div>
+        <div class="get" data-install>
+          <div class="views" role="radiogroup" aria-label="Where to install">
+            <label><input type="radio" name="for" value="claude" /><span>Claude Code</span></label>
+            <label><input type="radio" name="for" value="codex" /><span>Codex</span></label>
+            <label><input type="radio" name="for" value="mac" /><span>Mac command</span></label>
+          </div>
+          <div class="line" data-system="claude"><pre tabindex="0"><code>claude plugin marketplace add Helms-AI/ferro-marketplace &amp;&amp; claude plugin install ferro-plugger@ferro</code></pre><button type="button" data-copy>Copy</button></div>
+          <div class="line" data-system="codex"><pre tabindex="0"><code>codex plugin marketplace add Helms-AI/ferro-marketplace &amp;&amp; codex plugin add ferro-plugger@ferro</code></pre><button type="button" data-copy>Copy</button></div>
+          <div class="line" data-system="mac"><pre tabindex="0"><code>curl -fsSL https://github.com/Helms-AI/ferro-plugger/releases/download/v0.5.0/ferro-architect-v0.5.0-macos-arm64.tar.gz | tar xz &amp;&amp; ./ferro-architect --version</code></pre><button type="button" data-copy>Copy</button></div>
+          <p>The download is for Macs with Apple silicon.</p>
+          <p><a href="docs/install/">All the steps</a></p>
+        </div>
+      </section>
+    </main>
+    <footer data-theme="dark">
+      <p>Ferro Plugger is written in Ferro.</p>
+      <nav aria-label="More"><a href="docs/">Docs</a><a href="docs/commands/">Commands</a><a href="https://github.com/Helms-AI/ferro-plugger">Source</a><a href="https://github.com/Helms-AI/ferro">Ferro</a></nav>
+    </footer>
+  </body>
+</html>
