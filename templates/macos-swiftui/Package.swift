@@ -14,11 +14,14 @@ let package = Package(
     ],
     targets: [
         .executableTarget(
-            name: "FerroPluggerSwiftUI"
+            name: "FerroPluggerSwiftUI",
+            plugins: [.plugin(name: "BuildThemeEngine")]
         ),
+        .plugin(name: "BuildThemeEngine", capability: .buildTool()),
         .testTarget(
             name: "FerroPluggerSwiftUITests",
-            dependencies: ["FerroPluggerSwiftUI"]
+            dependencies: ["FerroPluggerSwiftUI"],
+            resources: [.copy("Fixtures")]
         ),
     ]
 )

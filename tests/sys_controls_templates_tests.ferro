@@ -270,3 +270,32 @@ test "ps_04_mcp_template_tools_roundtrip" {
     let _ = std.sys.Process.exec_sh("rm -rf '${out_dir}' '${req_p}' '${resp_p}'")
     assert vrc == 0i32
 }
+
+test "ps_scaffold_uses_published_theme_engine_and_preserves_light_alias" {
+    let bin: str = "target/release/ferro-architect"
+    let root: str = "target/theme-scaffold-${std.perf.now_ns()}"
+    let output: str = std.sys.Process.capture_sh("'${bin}' scaffold-template --theme light --out '${root}' --json")
+    assert output.contains("\"ok\":true")
+    let src: str = std.sys.Fs.read_str("${root}/theme.ferro")
+    assert src.contains("resolve_theme_by_id(")
+    assert src.contains("resolve_theme_package_snapshot(")
+    assert src.contains("validate_theme_package_json(")
+    assert src.contains("parse_theme_preferences_json(")
+    assert src.contains("resolve_theme_snapshot(")
+    assert src.contains("ThemeEnvironment")
+    assert src.contains("FERRO_THEME_HOME")
+    assert src.contains("ferro-light")
+    assert src.contains("rgb_to_hex(")
+    assert !src.contains("#")
+    let manifest: str = std.sys.Fs.read_str("${root}/package.ferro")
+    assert manifest.contains("github:Helms-AI/ferro-theme")
+    assert manifest.contains("tag: \"v0.4.0\"")
+    assert output.contains("\"package.ferro\"")
+    assert std.sys.Fs.read_str("${root}/package.lock").contains("refs/tags/v0.4.0")
+    assert std.sys.Fs.read_str("${root}/workspace.ferro").contains("members: [\".\"]")
+    assert std.sys.Process.exec_sh("'${bin}' scaffold-template --theme ../paper --out '${root}' --json >/dev/null") != 0i32
+    assert std.sys.Fs.write_str("${root}/package.ferro", "Package { name: \"existing\" }")
+    assert std.sys.Process.exec_sh("'${bin}' scaffold-template --theme paper --out '${root}' --json >/dev/null") != 0i32
+    assert std.sys.Fs.read_str("${root}/package.ferro") == "Package { name: \"existing\" }"
+    assert std.sys.Fs.read_str("${root}/theme.ferro") == src
+}

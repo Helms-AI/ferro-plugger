@@ -70,18 +70,15 @@ impl ShellProvider for PlatformShell {
     }
 }
 
-pub fn plugger_worker_boot() -> u64 {
+// Both exports use exactly the same guarded render route.
+@noinline
+priv fn worker_render() -> ServiceResponse {
     let sh: PlatformShell = platform_create_shell()
-    let probe: PlatformShell = platform_create_shell()
-    let resp: ServiceResponse = service_handle_route(
-        mut sh,
-        mut probe,
-        "GET",
-        "/render",
-        "cloudflare-worker",
-        "wasm32",
-        worker_html_doc(),
-    )
+    service_render(mut sh, "wasm32", worker_html_doc())
+}
+
+pub fn plugger_worker_boot() -> u64 {
+    let resp: ServiceResponse = worker_render()
     resp.status.to_u64()
 }
 
@@ -92,17 +89,7 @@ pub fn plugger_worker_tck() -> u64 {
 }
 
 pub fn plugger_worker_html_ptr() -> Ptr {
-    let sh: PlatformShell = platform_create_shell()
-    let probe: PlatformShell = platform_create_shell()
-    let resp: ServiceResponse = service_handle_route(
-        mut sh,
-        mut probe,
-        "GET",
-        "/render",
-        "cloudflare-worker",
-        "wasm32",
-        worker_html_doc(),
-    )
+    let resp: ServiceResponse = worker_render()
     resp.body.as_cstr()
 }
 

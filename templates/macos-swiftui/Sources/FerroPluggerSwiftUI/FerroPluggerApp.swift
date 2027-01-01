@@ -35,9 +35,12 @@ struct FerroBridgeCommand: Encodable, Sendable {
     let checked: Bool?
     let html: String?
     let script: String?
+    let syncKind: String?
+    let payload: String?
 
     enum CodingKeys: String, CodingKey {
-        case op, id, value, checked, html, script
+        case op, id, value, checked, html, script, payload
+        case syncKind = "sync_kind"
         case actionId = "action_id"
     }
 
@@ -48,7 +51,9 @@ struct FerroBridgeCommand: Encodable, Sendable {
         value: String? = nil,
         checked: Bool? = nil,
         html: String? = nil,
-        script: String? = nil
+        script: String? = nil,
+        syncKind: String? = nil,
+        payload: String? = nil
     ) {
         self.op = op
         self.id = id
@@ -57,6 +62,8 @@ struct FerroBridgeCommand: Encodable, Sendable {
         self.checked = checked
         self.html = html
         self.script = script
+        self.syncKind = syncKind
+        self.payload = payload
     }
 }
 
@@ -104,7 +111,12 @@ final class FerroShellModel {
     var windowTitle: String = "Ferro Plugger Shell"
     var connectionState: BridgeConnectionState = .idle
     var irDocument: FerroIrDocumentDTO?
-    var ferroTheme: FerroTheme = .defaultFerro
+    var ferroTheme: FerroTheme {
+        appearance?.snapshot?.theme ?? irDocument.map { FerroTheme(from: $0.theme) } ?? .defaultFerro
+    }
+    private(set) var appearance: FerroAppearanceInput?
+    private let appearanceSource: FerroAppearanceSource?
+    private let writer = DispatchQueue(label: "ferro.shell.commands")
     var htmlDocument: String = FerroShellModel.defaultPosterHTML
     var htmlRevision: Int = 0
     var pendingScript: String?
@@ -128,11 +140,31 @@ final class FerroShellModel {
     init() {
         let env = ProcessInfo.processInfo.environment
         let root = FerroShellModel.resolveRepoRoot(env: env)
+        appearanceSource = FerroAppearanceSource.configured(
+            environment: env, home: FileManager.default.homeDirectoryForCurrentUser
+        )
         self.repoRoot = root
         self.shellBinaryURL = env["FERRO_PLUGGER_SHELL_BIN"].map(URL.init(fileURLWithPath:))
             ?? root.appendingPathComponent("target/release/hello_shell_swiftui")
         self.architectBinaryURL = env["FERRO_ARCHITECT_BIN"].map(URL.init(fileURLWithPath:))
             ?? root.appendingPathComponent("target/release/ferro-architect")
+    }
+
+    func applyAppearance(_ input: FerroAppearanceInput) -> FerroBridgeCommand? {
+        guard input != appearance else { return nil }
+        appearance = input
+        return try? input.bridgeCommand()
+    }
+
+    func followAppearance() async {
+        guard let source = appearanceSource else { return }
+        while !Task.isCancelled {
+            let system = FerroSystemAppearance.current
+            let input = await Task.detached(priority: .utility) { source.read(system: system) }.value
+            guard !Task.isCancelled else { return }
+            if let command = applyAppearance(input) { sendCommand(command) }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        }
     }
 
     func startBridgeIfAvailable() {
@@ -162,6 +194,7 @@ final class FerroShellModel {
 
         shellProcess = proc
         stdinPipe = inPipe
+        if let command = try? appearance?.bridgeCommand() { sendCommand(command) }
         connectionState = .running
         statusNotice = nil
 
@@ -184,7 +217,9 @@ final class FerroShellModel {
 
     func stopBridge() {
         sendCommand(FerroBridgeCommand(op: "close"))
-        try? stdinPipe?.fileHandleForWriting.close()
+        if let handle = stdinPipe?.fileHandleForWriting {
+            writer.async { try? handle.close() }
+        }
         readerTask?.cancel()
         readerTask = nil
         if let proc = shellProcess, proc.isRunning {
@@ -261,9 +296,13 @@ final class FerroShellModel {
     private func sendCommand(_ command: FerroBridgeCommand) {
         guard let handle = stdinPipe?.fileHandleForWriting,
               let data = try? JSONEncoder().encode(command) else { return }
-        var payload = data
-        payload.append(0x0A)
-        try? handle.write(contentsOf: payload)
+        // A full package can exceed the pipe buffer. Serialize all commands
+        // off the UI thread so the main actor can keep draining responses.
+        writer.async {
+            var payload = data
+            payload.append(0x0A)
+            try? handle.write(contentsOf: payload)
+        }
     }
 
     private func consumeBridgeLine(_ line: String) {
@@ -275,7 +314,6 @@ final class FerroShellModel {
         case "render_ir":
             if let doc = event.ir {
                 irDocument = doc
-                ferroTheme = FerroTheme(from: doc.theme)
                 if !doc.title.isEmpty {
                     windowTitle = doc.title
                 }
@@ -365,19 +403,19 @@ final class FerroShellModel {
     <head>
     <meta charset="utf-8">
     <style>
-      :root { color-scheme: dark light; }
+      :root { color-scheme: dark light; background: Canvas; }
       body {
         margin: 0; height: 100vh; display: grid; place-items: center;
         font: 14px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
-        background: #0f141e; color: #e6edf3;
+        background: var(--ui-bg-canvas, Canvas); color: var(--ui-text-primary, CanvasText);
       }
       .poster {
         max-width: 460px; padding: 28px 32px; border-radius: 10px;
-        background: #161d2b; border: 1px solid #263248;
+        background: var(--ui-bg-surface, Field); border: 1px solid var(--ui-border-subtle, ButtonBorder);
       }
-      .meta { color: #7dd3fc; font: 12px ui-monospace, SFMono-Regular, monospace; }
+      .meta { color: var(--ui-accent, LinkText); font: 12px ui-monospace, SFMono-Regular, monospace; }
       h1 { margin: 8px 0 10px; font-size: 19px; font-weight: 600; }
-      p { margin: 0; color: #9fb0c8; }
+      p { margin: 0; color: var(--ui-text-secondary, FieldText); }
     </style>
     </head>
     <body>
@@ -394,6 +432,7 @@ final class FerroShellModel {
 // MARK: - NSViewRepresentable WKWebView Surface
 
 struct WebViewSurface: NSViewRepresentable {
+    @Environment(\.ferroAppearance) private var appearance
     let html: String
     let htmlRevision: Int
     let script: String?
@@ -406,12 +445,18 @@ struct WebViewSurface: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         let webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = context.coordinator
+        context.coordinator.css = appearance?.css
         context.coordinator.lastHTMLRevision = htmlRevision
         webView.loadHTMLString(html, baseURL: nil)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
+        if context.coordinator.css != appearance?.css {
+            context.coordinator.css = appearance?.css
+            if !webView.isLoading { context.coordinator.applyAppearance(to: webView) }
+        }
         if context.coordinator.lastHTMLRevision != htmlRevision {
             context.coordinator.lastHTMLRevision = htmlRevision
             webView.loadHTMLString(html, baseURL: nil)
@@ -422,9 +467,28 @@ struct WebViewSurface: NSViewRepresentable {
         }
     }
 
-    final class Coordinator {
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate {
         var lastHTMLRevision: Int = -1
         var lastJSRevision: Int = 0
+        var css: String?
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if css != nil { applyAppearance(to: webView) }
+        }
+
+        func applyAppearance(to webView: WKWebView) {
+            // Only style local loadHTMLString documents. Pass engine output
+            // as an isolated argument so no package text becomes JavaScript.
+            webView.callAsyncJavaScript("""
+                if (document.URL !== "about:blank") return;
+                const style = document.querySelector("style[data-ferro-appearance]") || document.createElement("style");
+                if (!css) { style.remove(); return; }
+                style.dataset.ferroAppearance = "";
+                style.textContent = css;
+                document.head.appendChild(style);
+                """, arguments: ["css": css ?? ""], in: nil, in: .defaultClient, completionHandler: nil)
+        }
     }
 }
 
@@ -534,12 +598,27 @@ struct FerroPluggerContentView: View {
                 .buttonStyle(.borderedProminent)
             }
         }
+        .environment(\.ferroAppearance, model.appearance)
+        .environment(\.ferroTheme, model.ferroTheme)
+        .tint(model.appearance?.snapshot?.theme.accent)
+        .preferredColorScheme(shellScheme)
+        .transaction { transaction in
+            if model.appearance?.snapshot?.reduced_motion == true {
+                transaction.disablesAnimations = true
+            }
+        }
         .task {
             model.startBridgeIfAvailable()
+            await model.followAppearance()
         }
         .onDisappear {
             model.stopBridge()
         }
+    }
+
+    private var shellScheme: ColorScheme? {
+        guard model.appearance?.snapshot != nil || model.irDocument != nil else { return nil }
+        return model.ferroTheme.isDark ? .dark : .light
     }
 
     private var bridgeStatusColor: Color {
