@@ -1,4 +1,5 @@
 // Ferro Plugger Workspace Manifest
 // Members loaded for `ferro check .` and `ferro test .`
-"src/plugger"
-"tests"
+Workspace {
+    members: ["src/plugger", "tests"]
+}
