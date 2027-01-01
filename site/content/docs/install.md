@@ -21,10 +21,10 @@ codex plugin marketplace add Helms-AI/ferro-marketplace && codex plugin add ferr
 You need a Mac with Apple silicon.
 
 ```sh
-curl -fsSL https://github.com/Helms-AI/ferro-plugger/releases/download/v0.5.0/ferro-architect-v0.5.0-macos-arm64.tar.gz | tar xz && ./ferro-architect --version
+curl -fsSL https://github.com/Helms-AI/ferro-plugger/releases/download/v0.6.0/ferro-architect-v0.6.0-macos-arm64.tar.gz | tar xz && ./ferro-architect --version
 ```
 
-It answers `ferro-architect 0.5.0`. Move the file to a folder on your `PATH` to run it as `ferro-architect`.
+It answers `ferro-architect 0.6.0`. Move the file to a folder on your `PATH` to run it as `ferro-architect`.
 
 The release also has `SHA256SUMS.txt`, if you want to check the download first.
 

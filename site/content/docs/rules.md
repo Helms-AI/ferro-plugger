@@ -14,7 +14,7 @@ It exits with 0 when all is well and 1 when something is wrong.
 
 | Rule | It reports |
 |---|---|
-| `G001` | A source or script file that isn't Ferro, outside the templates |
+| `G001` | A source or script file that isn't Ferro, outside the templates and the website in `site/` |
 | `G002` | A system function declared outside `providers/` |
 | `G003` | One system's function in another system's shell |
 | `G004` | A seal that doesn't match, or a link flag that isn't allowed |

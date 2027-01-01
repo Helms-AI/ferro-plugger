@@ -27,8 +27,11 @@ Here Ferro does the work and a Swift app draws it. The two talk through standard
 
 ```sh
 ferro build --plugger examples/hello_shell/plugger.swiftui.lock examples/hello_shell/main.ferro -o target/release/hello_shell_swiftui
+(cd templates/macos-swiftui/ThemeEngine && ferro pkg fetch --frozen)
 swift run --package-path templates/macos-swiftui
 ```
+
+The second line fetches the theme that both halves share. Start the app with `FERRO_SHARED_APPEARANCE=1` to use the colours from `~/.config/ferro/ui/theme/appearance.json`.
 
 We ran the Ferro half. It sends messages such as this one:
 

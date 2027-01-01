@@ -11,12 +11,18 @@ mkdir -p my-app && ferro-architect scaffold-template --template workbench --them
 ```
 
 ```json
-{"schema_version":1,"ok":true,"template":"workbench","theme":"dark","out":"my-app","files":["main.ferro","theme.ferro","plugger.lock","tests/app_tests.ferro"]}
+{"schema_version":1,"ok":true,"template":"workbench","theme":"dark","out":"my-app","files":["workspace.ferro","package.ferro","package.lock","main.ferro","theme.ferro","plugger.lock","tests/app_tests.ferro"]}
 ```
 
 Templates: `workbench`, `dashboard`, `settings`, `assistant`, `wizard` and `master-detail`. Themes: `dark` and `light`.
 
-The result is small: a few functions that name the template and its colours, and a first test. It passes `ferro check`. The screens are yours to write.
+The app uses Ferro Theme for its colours. Fetch it once, then run the first tests:
+
+```sh
+cd my-app && ferro pkg fetch --frozen && ferro test .
+```
+
+The result is small: a few functions that name the template and its colours, and the tests. The screens are yours to write.
 
 ## What a template expects
 
