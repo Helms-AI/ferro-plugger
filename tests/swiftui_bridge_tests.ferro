@@ -93,8 +93,14 @@ test "pe_02_swiftpm_macos_swiftui_template_builds_and_architect_switch_works" {
     assert std.sys.Fs.exists("templates/macos-swiftui/Package.swift")
     assert std.sys.Fs.exists("templates/macos-swiftui/Sources/FerroPluggerSwiftUI/FerroPluggerApp.swift")
 
+    // SwiftPM build tools run offline. Prepare the pinned engine before
+    // launching the sandbox, using the same compiler as BuildThemeEngine.
+    let configured: str = std.sys.Env.var("FERRO_BIN")
+    let compiler: str = if configured.len() > 0u64 { configured } else { "ferro" }
+    assert std.sys.Process.exec_sh("cd templates/macos-swiftui/ThemeEngine && ('${compiler}' pkg fetch --frozen --offline 2>/dev/null || '${compiler}' pkg fetch --frozen)") == 0i32
+
     // 1. Swift 6 SwiftPM build succeeds cleanly (rc=0)
-    let sb_rc: i32 = std.sys.Process.exec_sh("swift build --package-path templates/macos-swiftui >/dev/null 2>&1")
+    let sb_rc: i32 = std.sys.Process.exec_sh("swift build --package-path templates/macos-swiftui >/dev/null")
     assert sb_rc == 0i32
 
     // 2. ferro-architect switch supports shell_macos_swiftui + rollback restores byte-exact lockfile

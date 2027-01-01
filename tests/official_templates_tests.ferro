@@ -67,6 +67,12 @@ test "pf_01_shared_layers_posix_ndjson_service_host_and_zero_duplication" {
     let r_xss: ServiceResponse = service_handle_route(mut sh, mut probe, "GET", "/render", "mock-svc", "macos-arm64", "<script>alert(1)</script>")
     assert r_xss.status == 400u32
 
+    // The fixed Worker entry point must enforce the same guards as the routed daemon.
+    let direct: ServiceResponse = service_render(mut sh, "macos-arm64", "<h1>Ferro Service</h1>")
+    assert direct.status == r_render.status && direct.body == r_render.body
+    let denied: ServiceResponse = service_render(mut sh, "macos-arm64", "<script>alert(1)</script>")
+    assert denied.status == r_xss.status && denied.body == r_xss.body
+
     let r_404: ServiceResponse = service_handle_route(mut sh, mut probe, "GET", "/nope", "mock-svc", "macos-arm64", "<h1>ok</h1>")
     assert r_404.status == 404u32
 

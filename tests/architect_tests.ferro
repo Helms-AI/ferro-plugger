@@ -48,6 +48,8 @@ test "pd_01_architect_binary_size_help_and_governance_clean_under_25ms" {
     let sz: u64 = pd_file_size(bin)
     std.sys.Stdio.write_out("pd_01 ferro-architect size_bytes=${sz} (gate <= 184320)\n")
     assert sz > 0u64 && sz <= 184320u64
+    // Release archives must not embed a developer's home directory.
+    assert !std.sys.Fs.read_str(bin).contains("/Users/")
 
     // Warmup + median-of-3 governance --json (gate <= 25 ms internal scan)
     let _ = std.sys.Process.capture_sh("'${bin}' governance --json")
