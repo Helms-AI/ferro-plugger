@@ -11,8 +11,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The macOS SwiftUI template can follow shared appearance preferences, macOS settings and installed data-only theme packages through the SwiftUI environment and the existing shell bridge.
 
 ### Changed
-- The host now uses adaptive system colors until the consumer renders its theme. The old preset lookup and palette constants moved into renderer test fixtures.
-- `scaffold-template` generates a standalone workspace pinned to `@ferro/theme@2` release `v0.3.1` and delegates color selection to the engine.
+- The host bundles a native resolver built by SwiftPM and uses engine snapshots for SwiftUI and local WebViews. Fetch the locked package in `templates/macos-swiftui/ThemeEngine` before building. The old preset lookup and palette constants moved into renderer test fixtures.
+- `scaffold-template` generates a standalone workspace pinned to `@ferro/theme@2` release `v0.4.0` and supports installed packages and system accessibility settings.
+- The Worker exports share the guarded render path, keeping the WASM module within its existing 35 KiB budget.
 
 ## [0.5.0] - 2026-12-30
 

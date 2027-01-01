@@ -95,32 +95,6 @@ public struct FerroThemeTokensDTO: Decodable, Sendable, Equatable {
         self.radiusMd = radiusMd
         self.radiusLg = radiusLg
     }
-
-    // MARK: - WCAG 2.1 Relative Luminance & Contrast Ratio
-
-    /// Computes exact WCAG 2.1 relative luminance for a `#RRGGBB` hex string.
-    public static func wcagRelativeLuminance(hex: String) -> Double {
-        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var raw: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&raw)
-        let r = linearize(Double((raw >> 16) & 0xFF) / 255.0)
-        let g = linearize(Double((raw >> 8) & 0xFF) / 255.0)
-        let b = linearize(Double(raw & 0xFF) / 255.0)
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-    }
-
-    /// Computes exact WCAG 2.1 contrast ratio (`1.0`..`21.0`) between two `#RRGGBB` hex colors.
-    public static func wcagContrastRatio(_ hexA: String, _ hexB: String) -> Double {
-        let la = wcagRelativeLuminance(hex: hexA)
-        let lb = wcagRelativeLuminance(hex: hexB)
-        let hi = max(la, lb)
-        let lo = min(la, lb)
-        return (hi + 0.05) / (lo + 0.05)
-    }
-
-    private static func linearize(_ channel: Double) -> Double {
-        channel <= 0.04045 ? (channel / 12.92) : pow((channel + 0.055) / 1.055, 2.4)
-    }
 }
 
 // MARK: - Reusable Unthemed SwiftUI Environment Contract
@@ -162,7 +136,14 @@ public struct FerroTheme: Sendable, Equatable {
     public let spaceLg: CGFloat
     public let spaceXl: CGFloat
 
+    public let isHighContrast: Bool
+    public let buttonRadius, inputRadius, badgeRadius: CGFloat
+
     public init(from dto: FerroThemeTokensDTO) {
+        self.init(from: dto, snapshot: nil)
+    }
+
+    init(from dto: FerroThemeTokensDTO, snapshot: FerroThemeSnapshot?) {
         self.id = dto.id
         self.name = dto.name
         self.isDark = dto.isDark
@@ -187,16 +168,21 @@ public struct FerroTheme: Sendable, Equatable {
         self.sansFamily = Self.extractPrimaryFontFamily(dto.fontSans)
         self.monoFamily = Self.extractPrimaryFontFamily(dto.fontMono)
 
-        let isHC = dto.id == "high-contrast"
+        let isHC = snapshot?.mode == .highContrast || dto.id == "high-contrast"
+        self.isHighContrast = isHC
         self.radiusSm = dto.radiusSm ?? (isHC ? 3 : 6)
         self.radiusMd = dto.radiusMd ?? (isHC ? 5 : 10)
         self.radiusLg = dto.radiusLg ?? (isHC ? 6 : 12)
 
-        self.spaceXs = 4
-        self.spaceSm = 8
-        self.spaceMd = 12
-        self.spaceLg = 16
-        self.spaceXl = 24
+        let native = snapshot?.tokens
+        self.spaceXs = native?.space_xs ?? 4
+        self.spaceSm = native?.space_sm ?? 8
+        self.spaceMd = native?.space_md ?? 12
+        self.spaceLg = native?.space_lg ?? 16
+        self.spaceXl = native?.space_xl ?? 24
+        self.buttonRadius = native?.atom_button_radius_px ?? radiusSm
+        self.inputRadius = native?.atom_input_radius_px ?? radiusSm
+        self.badgeRadius = native?.atom_badge_radius_px ?? radiusSm
     }
 
     // Before the first render_ir, let AppKit supply adaptive semantic colors.
@@ -206,6 +192,10 @@ public struct FerroTheme: Sendable, Equatable {
         id = "system"
         name = "System"
         isDark = false
+        isHighContrast = false
+        buttonRadius = 6
+        inputRadius = 6
+        badgeRadius = 6
         canvas = Color(nsColor: .windowBackgroundColor)
         surface = Color(nsColor: .controlBackgroundColor)
         elevated = Color(nsColor: .textBackgroundColor)
@@ -231,9 +221,6 @@ public struct FerroTheme: Sendable, Equatable {
         spaceLg = 16
         spaceXl = 24
     }
-
-    /// True when the active theme is the AAA `high-contrast` preset.
-    public var isHighContrast: Bool { id == "high-contrast" }
 
     /// Crisp border color for panels and cards with full-contrast reinforcement on `high-contrast`.
     public var panelBorder: Color {

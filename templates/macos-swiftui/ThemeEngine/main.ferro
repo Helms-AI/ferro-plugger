@@ -1,0 +1,55 @@
+// The Swift host bounds both documents before writing to stdin. An ASCII
+// record separator cannot occur literally inside a valid JSON document.
+namespace host;
+
+priv fn host_snapshot(prefs: ThemePreferences, env: ThemeEnvironment, raw: str, revision: u64) -> ThemeSnapshot {
+    if raw.len() > 0u64 && !is_official_theme_id(prefs.theme) {
+        let parts: Vec<str> = prefs.theme.split(".")
+        if parts.len() == 2u64 {
+            return match validate_theme_package_json(raw) {
+                .Ok(package) => resolve_theme_package_snapshot(prefs, env, parts[0u64], package, revision),
+                .Err(_) => resolve_theme_snapshot(prefs, env),
+            }
+        }
+    }
+    resolve_theme_snapshot(prefs, env)
+}
+
+pub fn main() -> u8 {
+    if std.sys.Env.raw_argc() != 5u64 { return 1u8 }
+    let env: ThemeEnvironment = ThemeEnvironment {
+        is_dark: std.sys.Env.raw_arg(1u64) == "1",
+        high_contrast: std.sys.Env.raw_arg(2u64) == "1",
+        reduced_motion: std.sys.Env.raw_arg(3u64) == "1",
+        safe_area: SafeAreaTokens.macos(),
+    }
+    let digits: str = std.sys.Env.raw_arg(4u64)
+    let revision: u64 = 0u64
+    let i: u64 = 0u64
+    while i < digits.len() {
+        let c: u8 = digits.byte(i)
+        if c < 48u8 || c > 57u8 || i >= 19u64 { return 1u8 }
+        revision = revision * 10u64 + (c - 48u8).to_u64()
+        i = i + 1u64
+    }
+    let separator: str = ""
+    separator.push_byte(30u8)
+    let data: str = std.sys.Stdio.read_all()
+    let docs: Vec<str> = data.split(separator)
+    if docs.len() != 2u64 { return 1u8 }
+    let prefs: ThemePreferences = match parse_theme_preferences_json(docs[0u64]) {
+        .Ok(p) => p,
+        .Err(_) => ThemePreferences.default(),
+    }
+    let snap: ThemeSnapshot = host_snapshot(prefs, env, docs[1u64], revision)
+    let out: str = "{\"preferences\":"
+    out.push(emit_theme_preferences_json(prefs))
+    out.push(",\"snapshot\":")
+    out.push(emit_theme_snapshot_json(snap))
+    out.push("}")
+    out.push(separator)
+    out.push(emit_theme_css_vars(snap.tokens))
+    push_density_css_vars(mut out, snap.density)
+    std.sys.Stdio.write_out(out)
+    0u8
+}

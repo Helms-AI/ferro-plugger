@@ -1,4 +1,6 @@
 import Foundation
+import SwiftUI
+import WebKit
 import XCTest
 @testable import FerroPluggerSwiftUI
 
@@ -88,6 +90,8 @@ extension FerroAppearanceTests {
         try Data(replacement.utf8).write(to: f.package, options: .atomic)
         XCTAssertNotNil(shell.applyAppearance(source.read(system: contrast)))
         XCTAssertEqual(shell.appearance?.package?.json, replacement)
+        XCTAssertEqual(shell.appearance?.snapshot?.content_revision, 2)
+        XCTAssertEqual(shell.appearance?.snapshot?.revision, 7)
         try FileManager.default.removeItem(at: f.package)
         XCTAssertNotNil(shell.applyAppearance(source.read(system: contrast)))
         XCTAssertNil(shell.appearance?.package)
@@ -188,5 +192,96 @@ extension FerroAppearanceTests {
         let payload = try XCTUnwrap(messages.first?.payload)
         let decoded = try JSONDecoder().decode(BridgePayload.self, from: Data(payload.utf8))
         XCTAssertTrue(decoded.package.json.utf8.elementsEqual(raw.utf8))
+    }
+}
+
+extension FerroAppearanceTests {
+    func testRejectsFailedContrastInAnInactiveVariant() throws {
+        let f = try AppearanceFixture()
+        defer { f.clean() }
+        let source = FerroAppearanceSource(directory: f.home)
+        let poisoned = f.json.replacingOccurrences(of: #""tokens":{}"#, with: ##""tokens":{"text_primary":"#ffffff"}"##)
+        try Data(poisoned.utf8).write(to: f.package, options: .atomic)
+        XCTAssertNil(source.read(system: f.system).package)
+    }
+}
+
+extension FerroAppearanceTests {
+    @MainActor
+    func testReleasedMidnightFollowsSystemAndAccessibilityOverrides() throws {
+        let f = try AppearanceFixture()
+        defer { f.clean() }
+        let fixture = try XCTUnwrap(Bundle.module.url(forResource: "midnight.ferro-theme",
+                                                      withExtension: "json", subdirectory: "Fixtures"))
+        let raw = try Data(contentsOf: fixture)
+        try raw.write(to: f.package, options: .atomic)
+        let source = FerroAppearanceSource(directory: f.home)
+        let shell = FerroShellModel()
+        XCTAssertNotNil(shell.applyAppearance(source.read(system: f.system)))
+        XCTAssertEqual(shell.ferroTheme.id, "ada.midnight")
+        XCTAssertEqual(shell.ferroTheme.accent, Color(ferroHex: "#1d4ed8"))
+        XCTAssertTrue(shell.ferroTheme.isDark)
+        XCTAssertTrue(try XCTUnwrap(shell.appearance?.css).contains("--ui-accent: #1d4ed8;"))
+        XCTAssertTrue(try XCTUnwrap(shell.appearance?.css).contains("--ui-ctrl-h:"))
+        XCTAssertEqual(shell.appearance?.snapshot?.tokens.focus_ring, "#1d4ed8")
+        XCTAssertEqual(shell.appearance?.snapshot?.reduced_motion, true)
+        XCTAssertEqual(shell.appearance?.snapshot?.content_revision, 1)
+        let light = FerroSystemAppearance(dark: false, highContrast: false, reduceMotion: false)
+        XCTAssertNotNil(shell.applyAppearance(source.read(system: light)))
+        XCTAssertFalse(shell.ferroTheme.isDark)
+        XCTAssertEqual(shell.appearance?.snapshot?.reduced_motion, false)
+        XCTAssertEqual(shell.appearance?.snapshot?.content_revision, 1)
+        let forced = FerroSystemAppearance(dark: false, highContrast: true, reduceMotion: false)
+        XCTAssertNotNil(shell.applyAppearance(source.read(system: forced)))
+        XCTAssertTrue(shell.ferroTheme.isHighContrast)
+        XCTAssertEqual(shell.ferroTheme.id, "ada.midnight")
+    }
+}
+
+extension FerroAppearanceTests {
+    @MainActor
+    func testSampleShellSubscribesToSharedColorVariables() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let sample = try String(contentsOf: root.appendingPathComponent("examples/hello_shell/main.ferro"), encoding: .utf8)
+        for role in ["bg-canvas", "bg-surface", "text-primary", "accent"] {
+            XCTAssertTrue(sample.contains("var(--ui-\(role),"), role)
+            XCTAssertTrue(FerroShellModel.defaultPosterHTML.contains("var(--ui-\(role),"), role)
+        }
+    }
+}
+
+extension FerroAppearanceTests {
+    @MainActor
+    func testLocalWebViewReceivesEngineStylesWithoutReload() async throws {
+        let f = try AppearanceFixture()
+        defer { f.clean() }
+        let source = FerroAppearanceSource(directory: f.home)
+        let web = WKWebView()
+        let coordinator = WebViewSurface.Coordinator()
+        web.navigationDelegate = coordinator
+        coordinator.css = try XCTUnwrap(source.read(system: f.system).css)
+        web.loadHTMLString(FerroShellModel.defaultPosterHTML, baseURL: nil)
+        let readAccent = "getComputedStyle(document.documentElement).getPropertyValue('--ui-accent').trim()"
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(8))
+        var value: String?
+        while clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+            if web.isLoading { continue }
+            value = try await web.evaluateJavaScript(readAccent) as? String
+            if value == "#1d4ed8" { break }
+        }
+        XCTAssertEqual(value, "#1d4ed8")
+        let light = FerroSystemAppearance(dark: false, highContrast: false, reduceMotion: false)
+        let next = source.read(system: light)
+        coordinator.css = next.css
+        coordinator.applyAppearance(to: web)
+        let updated = try await web.evaluateJavaScript(
+            "getComputedStyle(document.documentElement).getPropertyValue('--ui-bg-canvas').trim()"
+        ) as? String
+        XCTAssertEqual(updated, try XCTUnwrap(next.snapshot?.tokens.bg_canvas))
+        XCTAssertNotEqual(updated, source.read(system: f.system).snapshot?.tokens.bg_canvas)
     }
 }

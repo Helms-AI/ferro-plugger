@@ -838,6 +838,7 @@ public struct ThemedSwitch: View {
 
 /// Renders a full `FerroIrDocumentDTO` (applying its engine-resolved tokens to `@Environment(\.ferroTheme)`).
 public struct FerroIrDocumentView: View {
+    @Environment(\.ferroAppearance) private var appearance
     public let document: FerroIrDocumentDTO
     public var onAction: (FerroIrAction) -> Void
     public var onToggle: ((String, Bool) -> Void)?
@@ -871,7 +872,7 @@ public struct FerroIrDocumentView: View {
     }
 
     public var body: some View {
-        let resolvedTheme = FerroTheme(from: document.theme)
+        let resolvedTheme = appearance?.snapshot?.theme ?? FerroTheme(from: document.theme)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(document.nodes.enumerated()), id: \.offset) { _, node in
                 FerroIrView(node: node, onAction: handleAction, customRenderer: customRenderer)
@@ -996,11 +997,11 @@ private struct FerroIrButtonAtom: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: theme.radiusSm, style: .continuous)
+                RoundedRectangle(cornerRadius: theme.buttonRadius, style: .continuous)
                     .fill(backgroundColor)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: theme.radiusSm, style: .continuous)
+                RoundedRectangle(cornerRadius: theme.buttonRadius, style: .continuous)
                     .strokeBorder(borderColor, lineWidth: borderWidth)
             )
 
@@ -1077,7 +1078,7 @@ private struct FerroIrBadgeAtom: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 2.5)
         .background(
-            RoundedRectangle(cornerRadius: theme.radiusSm, style: .continuous)
+            RoundedRectangle(cornerRadius: theme.badgeRadius, style: .continuous)
                 .fill(isStatus ? theme.success.opacity(0.12) : theme.surface)
         )
     }
@@ -1180,11 +1181,11 @@ private struct FerroIrFormFieldMolecule: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .background(
-                    RoundedRectangle(cornerRadius: theme.radiusSm, style: .continuous)
+                    RoundedRectangle(cornerRadius: theme.inputRadius, style: .continuous)
                         .fill(theme.surface)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: theme.radiusSm, style: .continuous)
+                    RoundedRectangle(cornerRadius: theme.inputRadius, style: .continuous)
                         .strokeBorder(node.errorMsg.isEmpty ? theme.borderSubtle : theme.danger, lineWidth: 1)
                 )
                 .onChange(of: textValue) { _, updated in

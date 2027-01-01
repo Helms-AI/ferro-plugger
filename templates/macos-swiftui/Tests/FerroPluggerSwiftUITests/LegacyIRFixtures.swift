@@ -1,3 +1,4 @@
+import Foundation
 @testable import FerroPluggerSwiftUI
 
 // Frozen schema-v1 inputs for the existing renderer and pixel regression tests.
@@ -71,5 +72,31 @@ extension FerroThemeTokensDTO {
         case "high-contrast": return .highContrast
         default: return .ferro
         }
+    }
+
+    // MARK: - WCAG 2.1 Relative Luminance & Contrast Ratio
+
+    /// Computes exact WCAG 2.1 relative luminance for a `#RRGGBB` hex string.
+    static func wcagRelativeLuminance(hex: String) -> Double {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var raw: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&raw)
+        let r = linearize(Double((raw >> 16) & 0xFF) / 255.0)
+        let g = linearize(Double((raw >> 8) & 0xFF) / 255.0)
+        let b = linearize(Double(raw & 0xFF) / 255.0)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    /// Computes exact WCAG 2.1 contrast ratio (`1.0`..`21.0`) between two `#RRGGBB` hex colors.
+    static func wcagContrastRatio(_ hexA: String, _ hexB: String) -> Double {
+        let la = wcagRelativeLuminance(hex: hexA)
+        let lb = wcagRelativeLuminance(hex: hexB)
+        let hi = max(la, lb)
+        let lo = min(la, lb)
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    private static func linearize(_ channel: Double) -> Double {
+        channel <= 0.04045 ? (channel / 12.92) : pow((channel + 0.055) / 1.055, 2.4)
     }
 }

@@ -111,7 +111,9 @@ final class FerroShellModel {
     var windowTitle: String = "Ferro Plugger Shell"
     var connectionState: BridgeConnectionState = .idle
     var irDocument: FerroIrDocumentDTO?
-    var ferroTheme: FerroTheme = .defaultFerro
+    var ferroTheme: FerroTheme {
+        appearance?.snapshot?.theme ?? irDocument.map { FerroTheme(from: $0.theme) } ?? .defaultFerro
+    }
     private(set) var appearance: FerroAppearanceInput?
     private let appearanceSource: FerroAppearanceSource?
     private let writer = DispatchQueue(label: "ferro.shell.commands")
@@ -312,7 +314,6 @@ final class FerroShellModel {
         case "render_ir":
             if let doc = event.ir {
                 irDocument = doc
-                ferroTheme = FerroTheme(from: doc.theme)
                 if !doc.title.isEmpty {
                     windowTitle = doc.title
                 }
@@ -402,19 +403,19 @@ final class FerroShellModel {
     <head>
     <meta charset="utf-8">
     <style>
-      :root { color-scheme: dark light; }
+      :root { color-scheme: dark light; background: Canvas; }
       body {
         margin: 0; height: 100vh; display: grid; place-items: center;
         font: 14px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
-        background: Canvas; color: CanvasText;
+        background: var(--ui-bg-canvas, Canvas); color: var(--ui-text-primary, CanvasText);
       }
       .poster {
         max-width: 460px; padding: 28px 32px; border-radius: 10px;
-        background: Field; border: 1px solid ButtonBorder;
+        background: var(--ui-bg-surface, Field); border: 1px solid var(--ui-border-subtle, ButtonBorder);
       }
-      .meta { color: LinkText; font: 12px ui-monospace, SFMono-Regular, monospace; }
+      .meta { color: var(--ui-accent, LinkText); font: 12px ui-monospace, SFMono-Regular, monospace; }
       h1 { margin: 8px 0 10px; font-size: 19px; font-weight: 600; }
-      p { margin: 0; color: FieldText; }
+      p { margin: 0; color: var(--ui-text-secondary, FieldText); }
     </style>
     </head>
     <body>
@@ -431,6 +432,7 @@ final class FerroShellModel {
 // MARK: - NSViewRepresentable WKWebView Surface
 
 struct WebViewSurface: NSViewRepresentable {
+    @Environment(\.ferroAppearance) private var appearance
     let html: String
     let htmlRevision: Int
     let script: String?
@@ -443,12 +445,18 @@ struct WebViewSurface: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         let webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = context.coordinator
+        context.coordinator.css = appearance?.css
         context.coordinator.lastHTMLRevision = htmlRevision
         webView.loadHTMLString(html, baseURL: nil)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
+        if context.coordinator.css != appearance?.css {
+            context.coordinator.css = appearance?.css
+            if !webView.isLoading { context.coordinator.applyAppearance(to: webView) }
+        }
         if context.coordinator.lastHTMLRevision != htmlRevision {
             context.coordinator.lastHTMLRevision = htmlRevision
             webView.loadHTMLString(html, baseURL: nil)
@@ -459,9 +467,28 @@ struct WebViewSurface: NSViewRepresentable {
         }
     }
 
-    final class Coordinator {
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate {
         var lastHTMLRevision: Int = -1
         var lastJSRevision: Int = 0
+        var css: String?
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if css != nil { applyAppearance(to: webView) }
+        }
+
+        func applyAppearance(to webView: WKWebView) {
+            // Only style local loadHTMLString documents. Pass engine output
+            // as an isolated argument so no package text becomes JavaScript.
+            webView.callAsyncJavaScript("""
+                if (document.URL !== "about:blank") return;
+                const style = document.querySelector("style[data-ferro-appearance]") || document.createElement("style");
+                if (!css) { style.remove(); return; }
+                style.dataset.ferroAppearance = "";
+                style.textContent = css;
+                document.head.appendChild(style);
+                """, arguments: ["css": css ?? ""], in: nil, in: .defaultClient, completionHandler: nil)
+        }
     }
 }
 
@@ -572,11 +599,11 @@ struct FerroPluggerContentView: View {
             }
         }
         .environment(\.ferroAppearance, model.appearance)
+        .environment(\.ferroTheme, model.ferroTheme)
+        .tint(model.appearance?.snapshot?.theme.accent)
         .preferredColorScheme(shellScheme)
         .transaction { transaction in
-            if let input = model.appearance,
-               input.preferences.motion == .reduced ||
-                (input.preferences.motion == .system && input.system.reduceMotion) {
+            if model.appearance?.snapshot?.reduced_motion == true {
                 transaction.disablesAnimations = true
             }
         }
@@ -590,13 +617,8 @@ struct FerroPluggerContentView: View {
     }
 
     private var shellScheme: ColorScheme? {
-        if model.irDocument != nil { return model.ferroTheme.isDark ? .dark : .light }
-        guard let input = model.appearance else { return nil }
-        switch input.preferences.mode {
-        case .system: return nil
-        case .dark, .highContrast: return .dark
-        case .light: return .light
-        }
+        guard model.appearance?.snapshot != nil || model.irDocument != nil else { return nil }
+        return model.ferroTheme.isDark ? .dark : .light
     }
 
     private var bridgeStatusColor: Color {

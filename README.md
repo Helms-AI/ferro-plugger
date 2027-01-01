@@ -27,7 +27,7 @@ A **100% pure-Ferro**, zero-C, zero-vtable compile-time Dependency Injection mic
   - `shell_daemon_service` — Pure-Ferro headless service / daemon provider reusing `posix_host` + `service_host`.
   - `shell_tui` — Pure-Ferro 24-bit ANSI terminal shell (`Stdio.read_line()` interactive `:tck`/`:html`/`:q`).
 - **Official OS Host Templates (`templates/`):**
-  - `templates/macos-swiftui/` — Zero-dependency Swift 6 / macOS 14+ SwiftPM app (`NavigationSplitView` + `WKWebView` + `.toolbar`).
+  - `templates/macos-swiftui/` — Swift 6 / macOS 14+ SwiftPM app with a native Ferro theme resolver.
   - `templates/cloudflare-worker/` — `wrangler.toml` + zero-dep ESM `src/worker.mjs` executing the compiled Ferro WASM32 module for `/health`, `/tck`, `/render`.
   - `templates/daemon-service/` — Official service manifests for macOS `launchd` (`.plist`), Linux `systemd` (`.service`), and Windows service XML.
   - `templates/windows-winui3/` — Windows 11 WinUI 3 / WebView2 C# host speaking `stdio_ndjson`.
@@ -47,6 +47,7 @@ ferro build --plugger src/architect/architect.lock src/architect/main.ferro -o t
 
 # Build & launch native macOS SwiftUI host backed by pure-Ferro NDJSON bridge
 ferro build --plugger examples/hello_shell/plugger.swiftui.lock examples/hello_shell/main.ferro -o target/release/hello_shell_swiftui
+(cd templates/macos-swiftui/ThemeEngine && ferro pkg fetch --frozen)
 swift run --package-path templates/macos-swiftui
 
 # Run full test suite (microkernel + 4-OS matrix + SwiftUI bridge + governance + MCP)
@@ -58,6 +59,11 @@ target/release/ferro-architect matrix --json
 ```
 
 ## Shared appearance on macOS
+
+SwiftPM builds and bundles the resolver using Ferro 0.5.2 on `PATH` or
+`FERRO_BIN`. Fetch the locked theme dependency as shown above before the
+first build. Run `swift test --package-path templates/macos-swiftui` to
+exercise the released Midnight fixture, native controls and local WebView.
 
 Set `FERRO_SHARED_APPEARANCE=1` to let the SwiftUI host read
 `~/.config/ferro/ui/theme/appearance.json`. Set `FERRO_THEME_HOME` to an
@@ -79,19 +85,22 @@ while the view is active. It publishes changes to SwiftUI through
 | `schema_version`, `request_id` | Version 1 and a unique request identifier |
 | `preferences` | The six fields above, including the requested mode |
 | `system` | Independent `dark`, `high_contrast` and `reduce_motion` booleans |
+| `content_revision` | Host revision for installed bytes, independent of preference and OS changes |
 | `package` | For a valid installation, `author`, `slug` and the original UTF-8 package string in `json` |
 
-For the example above the host validates `themes/ada.midnight.ferro-theme.json`
-against the proposed `@ferro/theme-schema@1` transfer format (262,144 bytes
+For the example above the engine validates `themes/ada.midnight.ferro-theme.json`
+against the released `@ferro/theme-schema@1` transfer format (262,144 bytes
 maximum). Missing or invalid packages fall back to `ferro` while retaining
 the other preferences. Invalid or missing preferences use system mode,
 comfortable density, system motion and revision zero. Replacing the package
 also triggers a refresh when the preference revision stays the same.
 
-The sample shell echoes the command. A consuming app passes these inputs
-to its versioned engine and returns a `render_ir` document with resolved
-theme tokens. The host uses system colors until the first render. Portable
-package resolution requires a consumer with a compatible engine.
+The bundled resolver uses `@ferro/theme@2` v0.4.0 to validate every variant,
+resolve aliases and apply system accessibility settings. The shell applies
+the resulting snapshot to native controls, even across later `render_ir`
+events. Local WebViews receive the engine's CSS variables without a reload.
+Unchanged inputs reuse the previous snapshot. With sharing off, each IR
+document supplies its own theme.
 
 ## Generate a themed application
 
@@ -103,7 +112,11 @@ ferro check --json .
 CI=true ferro test .
 ```
 
-The generated workspace pins `@ferro/theme@2` to `v0.3.1`. Use `app_theme()`
-to get the engine's `ThemeTokens`. The existing hex helpers use those same
-tokens. The `light` alias selects `ferro-light`. This release resolves
-built-ins and falls back to `ferro` for unknown IDs.
+The generated workspace pins `@ferro/theme@2` to `v0.4.0`. Pass the current
+`ThemeEnvironment` and an installation revision to
+`app_theme_snapshot(env, content_revision)` whenever the host reports a change.
+With `FERRO_SHARED_APPEARANCE=1` this reads the shared files and calls
+`resolve_theme_package_snapshot` for a valid installed theme. Use
+`snapshot.tokens` directly for rendering. The no-argument `app_theme()` and
+hex helpers use the scaffold preset's light or dark setting as their default.
+The `light` alias selects `ferro-light`.

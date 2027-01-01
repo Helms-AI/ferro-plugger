@@ -125,6 +125,103 @@ priv fn extract_theme_hex_fn(txt: str, fn_name: str) -> str {
 
 // ---- Template Scaffolder (`scaffold-template`) ----
 
+priv fn scaffold_theme_source(thm: str, engine_id: str) -> str {
+    let theme_src: str = "// @ferro/theme@2 owns preset selection and color conversion.\n"
+    theme_src.push("namespace app;\n")
+    theme_src.push("\n")
+    theme_src.push("pub fn theme_name() -> str { \"${thm}\" }\n")
+    theme_src.push("// Pass the host's current OS state and advance content_revision after each installation change.\n")
+    theme_src.push("pub fn app_theme_snapshot(env: ThemeEnvironment, content_revision: u64) -> ThemeSnapshot {\n")
+    theme_src.push("    let prefs: ThemePreferences = ThemePreferences.default()\n")
+    theme_src.push("    prefs.theme = \"${engine_id}\"\n")
+    theme_src.push("    if std.sys.Env.var(\"FERRO_SHARED_APPEARANCE\") != \"1\" {\n")
+    theme_src.push("        return resolve_theme_snapshot(prefs, env)\n")
+    theme_src.push("    }\n")
+    theme_src.push("    let home: str = std.sys.Env.var(\"FERRO_THEME_HOME\")\n")
+    theme_src.push("    if home.len() == 0u64 {\n")
+    theme_src.push("        home = std.sys.Env.var(\"HOME\")\n")
+    theme_src.push("        if home.len() == 0u64 { return resolve_theme_snapshot(prefs, env) }\n")
+    theme_src.push("        home.push(\"/.config/ferro/ui/theme\")\n")
+    theme_src.push("    }\n")
+    theme_src.push("    let path: str = home.clone()\n")
+    theme_src.push("    path.push(\"/appearance.json\")\n")
+    theme_src.push("    if std.sys.Fs.exists(path) {\n")
+    theme_src.push("        prefs = match parse_theme_preferences_json(std.sys.Fs.read_str(path)) {\n")
+    theme_src.push("            .Ok(shared) => shared,\n")
+    theme_src.push("            .Err(_) => return resolve_theme_snapshot(prefs, env),\n")
+    theme_src.push("        }\n")
+    theme_src.push("    }\n")
+    theme_src.push("    // Only engine-checked author.slug IDs can select a file.\n")
+    theme_src.push("    let valid: bool = emit_theme_preferences_json(prefs).len() > 0u64\n")
+    theme_src.push("    if valid && !is_official_theme_id(prefs.theme) {\n")
+    theme_src.push("        let parts: Vec<str> = prefs.theme.split(\".\")\n")
+    theme_src.push("        let file: str = home.clone()\n")
+    theme_src.push("        file.push(\"/themes/\")\n")
+    theme_src.push("        file.push(prefs.theme)\n")
+    theme_src.push("        file.push(\".ferro-theme.json\")\n")
+    theme_src.push("        if parts.len() == 2u64 && std.sys.Fs.exists(file) {\n")
+    theme_src.push("            let source: str = std.sys.Fs.read_str(file)\n")
+    theme_src.push("            return match validate_theme_package_json(source) {\n")
+    theme_src.push("                .Ok(package) => resolve_theme_package_snapshot(prefs, env, parts[0u64], package, content_revision),\n")
+    theme_src.push("                .Err(_) => resolve_theme_snapshot(prefs, env),\n")
+    theme_src.push("            }\n")
+    theme_src.push("        }\n")
+    theme_src.push("    }\n")
+    theme_src.push("    resolve_theme_snapshot(prefs, env)\n")
+    theme_src.push("}\n")
+    theme_src.push("\n")
+    theme_src.push("pub fn app_theme() -> ThemeTokens {\n")
+    theme_src.push("    let base: ThemeTokens = resolve_theme_by_id(\"${engine_id}\")\n")
+    theme_src.push("    let env: ThemeEnvironment = ThemeEnvironment.default()\n")
+    theme_src.push("    env.is_dark = base.is_dark\n")
+    theme_src.push("    let snapshot: ThemeSnapshot = app_theme_snapshot(env, 1u64)\n")
+    theme_src.push("    snapshot.tokens\n")
+    theme_src.push("}\n")
+    theme_src.push("pub fn theme_bg_hex() -> str {\n")
+    theme_src.push("    let t: ThemeTokens = app_theme()\n")
+    theme_src.push("    rgb_to_hex(t.bg_canvas)\n")
+    theme_src.push("}\n")
+    theme_src.push("pub fn theme_surface_hex() -> str {\n")
+    theme_src.push("    let t: ThemeTokens = app_theme()\n")
+    theme_src.push("    rgb_to_hex(t.bg_surface)\n")
+    theme_src.push("}\n")
+    theme_src.push("pub fn theme_fg_hex() -> str {\n")
+    theme_src.push("    let t: ThemeTokens = app_theme()\n")
+    theme_src.push("    rgb_to_hex(t.text_primary)\n")
+    theme_src.push("}\n")
+    theme_src.push("pub fn theme_accent_hex() -> str {\n")
+    theme_src.push("    let t: ThemeTokens = app_theme()\n")
+    theme_src.push("    rgb_to_hex(t.accent)\n")
+    theme_src.push("}\n")
+    theme_src
+}
+
+priv fn scaffold_theme_tests(tname: str, thm: str) -> str {
+    let test_src: str = "namespace app.tests;\n"
+    test_src.push("\n")
+    test_src.push("test \"app_01_template_contract_and_theme\" {\n")
+    test_src.push("    assert app_template_id() == \"${tname}\"\n")
+    test_src.push("    assert app_contract_id() == \"@ferro/template@1\"\n")
+    test_src.push("    assert theme_name() == \"${thm}\"\n")
+    test_src.push("    assert theme_contract_id() == \"@ferro/theme@2\"\n")
+    test_src.push("    let tokens: ThemeTokens = app_theme()\n")
+    test_src.push("    assert theme_bg_hex() == rgb_to_hex(tokens.bg_canvas)\n")
+    test_src.push("    assert theme_surface_hex() == rgb_to_hex(tokens.bg_surface)\n")
+    test_src.push("    assert theme_fg_hex() == rgb_to_hex(tokens.text_primary)\n")
+    test_src.push("    assert theme_accent_hex() == rgb_to_hex(tokens.accent)\n")
+    test_src.push("}\n")
+    test_src.push("\n")
+    test_src.push("test \"app_02_accessibility_overrides\" {\n")
+    test_src.push("    let env: ThemeEnvironment = ThemeEnvironment.default()\n")
+    test_src.push("    env.high_contrast = true\n")
+    test_src.push("    env.reduced_motion = true\n")
+    test_src.push("    let snapshot: ThemeSnapshot = app_theme_snapshot(env, 1u64)\n")
+    test_src.push("    assert snapshot.mode == ThemeMode.HighContrast\n")
+    test_src.push("    assert snapshot.reduced_motion && snapshot.tokens.dur_fast_ms == 0u32\n")
+    test_src.push("}\n")
+    test_src
+}
+
 pub fn cmd_scaffold_template(tmpl: str, theme: str, out_dir: str, json_mode: bool) -> u8 {
     let tname: str = if tmpl.len() > 0u64 { tmpl } else { "workbench" }
     let thm: str = if theme.len() > 0u64 { theme } else { "ferro" }
@@ -144,8 +241,8 @@ pub fn cmd_scaffold_template(tmpl: str, theme: str, out_dir: str, json_mode: boo
 
     let engine_id: str = if thm == "light" { "ferro-light" } else { thm }
     let workspace: str = "Workspace { members: [\".\"] }\n"
-    let manifest: str = "Package {\n    name: \"app\"\n    entry: \"app.main\"\n    deps: [\n        Dep { name: \"theme\", source: .Git { url: \"github:Helms-AI/ferro-theme\", tag: \"v0.3.1\" } }\n    ]\n}\n"
-    let deps_lock: str = "Lock {\n  deps: [\n    LockedDep {\n      name: \"theme\"\n      url: \"https://github.com/Helms-AI/ferro-theme.git\"\n      version: \"0.3.1\"\n      ref: \"refs/tags/v0.3.1\"\n      commit: \"e71d330620bd3bfac2e18bce4f5603406ca23dd8\"\n      hash: \"blake3:d7ca27f9c9324a7fa06e9c0d3571e0517672aee0db110bbc7a88cb8275cb7b4c\"\n    }\n  ]\n}\n"
+    let manifest: str = "Package {\n    name: \"app\"\n    entry: \"app.main\"\n    deps: [\n        Dep { name: \"theme\", source: .Git { url: \"github:Helms-AI/ferro-theme\", tag: \"v0.4.0\" } }\n    ]\n}\n"
+    let deps_lock: str = "Lock {\n  deps: [\n    LockedDep {\n      name: \"theme\"\n      url: \"https://github.com/Helms-AI/ferro-theme.git\"\n      version: \"0.4.0\"\n      ref: \"refs/tags/v0.4.0\"\n      commit: \"f5930179da44572481d1b44ec383e90c204dcf77\"\n      hash: \"blake3:5cba2a425111c28a0c80fa13d5fe99ef761a76730ef622fc6e459caff3f5c36f\"\n    }\n  ]\n}\n"
     let workspace_p: str = arch_path_join(out_dir, "workspace.ferro")
     let manifest_p: str = arch_path_join(out_dir, "package.ferro")
     let deps_p: str = arch_path_join(out_dir, "package.lock")
@@ -158,8 +255,8 @@ pub fn cmd_scaffold_template(tmpl: str, theme: str, out_dir: str, json_mode: boo
     }
 
     let main_src: str = "// Pure-Ferro ${tname} app scaffolded by ferro-architect (@ferro/template@1).\nnamespace app;\n\npub fn app_template_id() -> str { \"${tname}\" }\npub fn app_contract_id() -> str { \"${template_contract_id()}\" }\npub fn app_window_chrome_json() -> str { \"{\\\"title\\\":\\\"Ferro ${tname}\\\",\\\"min_width\\\":800,\\\"min_height\\\":600,\\\"titlebar\\\":\\\"unified\\\",\\\"vibrancy\\\":true,\\\"icon_token\\\":\\\"ferro\\\"}\" }\npub fn main() -> u8 { 0u8 }\n"
-    let theme_src: str = "// @ferro/theme@2 owns preset selection and color conversion.\nnamespace app;\n\npub fn theme_name() -> str { \"${thm}\" }\npub fn app_theme() -> ThemeTokens { resolve_theme_by_id(\"${engine_id}\") }\npub fn theme_bg_hex() -> str {\n    let t: ThemeTokens = app_theme()\n    rgb_to_hex(t.bg_canvas)\n}\npub fn theme_surface_hex() -> str {\n    let t: ThemeTokens = app_theme()\n    rgb_to_hex(t.bg_surface)\n}\npub fn theme_fg_hex() -> str {\n    let t: ThemeTokens = app_theme()\n    rgb_to_hex(t.text_primary)\n}\npub fn theme_accent_hex() -> str {\n    let t: ThemeTokens = app_theme()\n    rgb_to_hex(t.accent)\n}\n"
-    let test_src: str = "namespace app.tests;\n\ntest \"app_01_template_contract_and_theme\" {\n    assert app_template_id() == \"${tname}\"\n    assert app_contract_id() == \"@ferro/template@1\"\n    assert theme_name() == \"${thm}\"\n    assert theme_contract_id() == \"@ferro/theme@2\"\n    let tokens: ThemeTokens = resolve_theme_by_id(\"${engine_id}\")\n    assert theme_bg_hex() == rgb_to_hex(tokens.bg_canvas)\n    assert theme_surface_hex() == rgb_to_hex(tokens.bg_surface)\n    assert theme_fg_hex() == rgb_to_hex(tokens.text_primary)\n    assert theme_accent_hex() == rgb_to_hex(tokens.accent)\n}\n"
+    let theme_src: str = scaffold_theme_source(thm, engine_id)
+    let test_src: str = scaffold_theme_tests(tname, thm)
 
     let main_p: str = arch_path_join(out_dir, "main.ferro")
     let theme_p: str = arch_path_join(out_dir, "theme.ferro")

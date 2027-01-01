@@ -1,0 +1,12 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "theme"
+      url: "https://github.com/Helms-AI/ferro-theme.git"
+      version: "0.4.0"
+      ref: "refs/tags/v0.4.0"
+      commit: "f5930179da44572481d1b44ec383e90c204dcf77"
+      hash: "blake3:5cba2a425111c28a0c80fa13d5fe99ef761a76730ef622fc6e459caff3f5c36f"
+    }
+  ]
+}
