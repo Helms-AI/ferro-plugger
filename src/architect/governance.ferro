@@ -65,6 +65,17 @@ pub fn arch_ends_with(s: str, suf: str) -> bool {
     true
 }
 
+priv fn arch_starts_with(s: str, pre: str) -> bool {
+    let pn: u64 = pre.len()
+    if s.len() < pn { return false }
+    let i: u64 = 0u64
+    while i < pn {
+        if s.byte(i) != pre.byte(i) { return false }
+        i = i + 1u64
+    }
+    true
+}
+
 priv fn arch_is_pruned_dir(name: str) -> bool {
     name == ".git" || name == "target" || name == ".build"
         || name == ".ferro-plugger" || name == "node_modules"
@@ -123,12 +134,15 @@ pub struct GovernanceViolation {
 }
 
 pub struct AstGovernanceVisitor {
+    // The product website. It is not product code, so G001 does not apply to it.
+    pub website_dir: str,
     pub files_scanned: u64,
     pub violations: Vec<GovernanceViolation>,
 }
 
-pub fn AstGovernanceVisitor.new() -> AstGovernanceVisitor {
+pub fn AstGovernanceVisitor.new(root: str) -> AstGovernanceVisitor {
     AstGovernanceVisitor {
+        website_dir: if arch_ends_with(root, "/") { "${root}site/" } else { "${root}/site/" },
         files_scanned: 0u64,
         violations: Vec.new(),
     }
@@ -302,7 +316,7 @@ impl AstGovernanceVisitor {
 
     fn visit_file(mut self, path: str) {
         self.files_scanned = self.files_scanned + 1u64
-        if is_forbidden_non_ferro(path) {
+        if is_forbidden_non_ferro(path) && !arch_starts_with(path, self.website_dir) {
             self.push_violation("G001", path, 1u64, 1u64, "forbidden non-Ferro source or script file")
             return ()
         }
@@ -319,7 +333,7 @@ impl AstGovernanceVisitor {
 }
 
 pub fn run_governance_scan(root: str) -> AstGovernanceVisitor {
-    let v: AstGovernanceVisitor = AstGovernanceVisitor.new()
+    let v: AstGovernanceVisitor = AstGovernanceVisitor.new(root)
     let files: Vec<str> = arch_list_repo_files(root)
     let i: u64 = 0u64
     while i < files.len() {

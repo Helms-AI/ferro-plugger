@@ -8,7 +8,7 @@ description: Pure-Ferro compile-time DI microkernel, @ferro/shell@1 multi-OS pro
 `ferro-plugger` is a 100% pure-Ferro, zero-vtable, zero-C compile-time Dependency Injection microkernel and multi-OS WebView/TUI shell provider suite built with `Helms-AI/ferro`.
 
 ## Core Invariants
-1. **Pure Ferro core (`G001`):** Zero non-Ferro code files anywhere in `src/`, `providers/`, `examples/`, or `tests/`. Official OS host wrappers (`.swift`, `.mjs` in `templates/cloudflare-worker/`, `.cs`, `.kt`, service manifests) are confined strictly under `templates/`.
+1. **Pure Ferro core (`G001`):** Zero non-Ferro code files anywhere in `src/`, `providers/`, `examples/`, or `tests/`. Official OS host wrappers (`.swift`, `.mjs` in `templates/cloudflare-worker/`, `.cs`, `.kt`, service manifests) are confined strictly under `templates/`. The product website in the top-level `site/` is not product code, so the rule skips it.
 2. **Strict FFI Boundary (`G002`):** `extern fn` and `@link_name(...)` declarations belong strictly inside `providers/shell_<os>/provider.ferro` — NEVER inside `examples/` or `src/plugger/`.
 3. **Zero Cross-OS Bleed (`G003`):** Each provider compiles only for its active target via `ferro build --plugger <lockfile>`. No macOS ObjC symbols in Linux/Windows/WASM32/TUI builds, and vice versa.
 4. **SHA-256 Lockfile Integrity (`G004`):** Every `examples/*/plugger*.lock` binding carries a FIPS 180-4 SHA-256 digest over its provider + kernel sources and a strict `[A-Za-z0-9_.,/+:-]+` `link_flags` allowlist.

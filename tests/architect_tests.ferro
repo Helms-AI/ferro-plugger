@@ -138,6 +138,37 @@ test "pd_02b_governance_exempts_rulebook_sync_mjs_only" {
     assert bad_out.contains("scripts/helper.mjs")
 }
 
+test "pd_02c_governance_exempts_only_the_top_level_site_folder" {
+    let bin: str = pd_ensure_architect_bin()
+    let root: str = "/tmp/fp_pd02c"
+    let out_p: str = "/tmp/fp_pd02c.json"
+    let _ = std.sys.Process.exec_sh("rm -rf '${root}' && mkdir -p '${root}/site/src' '${root}/src'")
+    assert std.sys.Fs.write_str("${root}/site/vite.config.ts", "export default {};\n")
+    assert std.sys.Fs.write_str("${root}/site/src/main.ts", "export const ok = true;\n")
+    let rc_ok: i32 = std.sys.Process.exec_sh("'${bin}' governance --root '${root}' --json > '${out_p}' 2>/dev/null")
+    let ok_out: str = std.sys.Fs.read_str(out_p)
+    // The same scan from inside the repository, where paths have no root in front.
+    let bin_abs: str = std.sys.Process.capture_sh("cd \"$(dirname '${bin}')\" && pwd").trim()
+    let rc_in: i32 = std.sys.Process.exec_sh("cd '${root}' && '${bin_abs}/ferro-architect' governance --json >/dev/null 2>&1")
+
+    // A folder of that name inside the product code is not the website.
+    let _ = std.sys.Process.exec_sh("mkdir -p '${root}/src/site' '${root}/website'")
+    assert std.sys.Fs.write_str("${root}/src/site/helper.ts", "export const bad = true;\n")
+    assert std.sys.Fs.write_str("${root}/website/main.ts", "export const bad = true;\n")
+    let rc_bad: i32 = std.sys.Process.exec_sh("'${bin}' governance --root '${root}' --json > '${out_p}' 2>/dev/null")
+    let bad_out: str = std.sys.Fs.read_str(out_p)
+    let _ = std.sys.Process.exec_sh("rm -rf '${root}' '${out_p}'")
+
+    if rc_ok != 0i32 || rc_in != 0i32 || !ok_out.contains("\"ok\":true") {
+        std.sys.Stdio.write_err("FAIL pd_02c ok rc=${rc_ok} inside=${rc_in} out=${ok_out}\n")
+        assert false
+    }
+    assert rc_bad != 0i32
+    assert bad_out.contains("src/site/helper.ts")
+    assert bad_out.contains("website/main.ts")
+    assert !bad_out.contains("site/vite.config.ts")
+}
+
 test "pd_03_context_analyze_and_switch_rollback_idempotent" {
     let bin: str = pd_ensure_architect_bin()
 
