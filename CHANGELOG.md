@@ -14,12 +14,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The macOS WKWebView window has app, Edit and Window menus, so Copy, Paste, Select All, Undo and Quit work in the page. An app that made its own menu first keeps it.
 - `set_minimum_size` limits how small the user can make the window. `has_minimum_size` reports it.
 
-### Fixed
-- On macOS, `run_loop` returns when the window closes or the user quits. It used to keep the app running without a window, or end the process before the program could finish.
-- On macOS, clicked web and mail links to another site, and `window.open`, open in the user's default app. They used to replace the page or do nothing. With app files, every move to another site does this.
-- On macOS, the page has keyboard focus when the window opens.
-- The macOS WKWebView shell stops the page when the shell closes. It used to keep running without a window.
-
 ### Changed
 - Checks, tests and releases use the shared Ferro pipeline, and new work goes to `develop`.
 - New releases hold the library only. `ferro-architect` 0.6.0 stays available, and the [Ferro Architect](https://github.com/Helms-AI/ferro-architect) app replaces it.
@@ -27,6 +21,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The macOS SwiftUI template uses `@ferro/theme@2` release `v0.6.1`, which supplies `--ui-accent-text`.
 
 ### Fixed
+- On macOS, `run_loop` returns when the window closes or the user quits. It used to keep the app running without a window, or end the process before the program could finish.
+- On macOS, clicked web and mail links to another site, and `window.open`, open in the user's default app. They used to replace the page or do nothing. With app files, every move to another site does this.
+- On macOS, the page has keyboard focus when the window opens.
+- The macOS WKWebView shell stops the page when the shell closes. It used to keep running without a window.
 - The small label on the macOS waiting page and in the `hello_shell` example is readable in the dark `ferro` theme. It uses `--ui-accent-text` and falls back to `--ui-accent`.
 
 ## [0.6.0] - 2027-01-01
