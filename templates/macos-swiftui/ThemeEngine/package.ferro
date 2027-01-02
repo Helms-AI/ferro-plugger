@@ -3,6 +3,6 @@ Package {
     entry: "host.main"
     caps: [.Env, .Stdio]
     deps: [
-        Dep { name: "theme", source: .Git { url: "github:Helms-AI/ferro-theme", tag: "v0.4.0" } }
+        Dep { name: "theme", source: .Git { url: "github:Helms-AI/ferro-theme", tag: "v0.6.1" } }
     ]
 }
