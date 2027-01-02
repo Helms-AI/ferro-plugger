@@ -1,0 +1,81 @@
+// Ferro Plugger — macOS window tests: links, menus, focus, minimum size, closing and quitting.
+namespace plugger.tests;
+
+priv fn mw_put(path: str, body: str) {
+    assert std.sys.Fs.write_str(path, body)
+}
+
+priv fn mw_build(tmp: str) {
+    let b: str = std.sys.Env.var("FERRO_BIN")
+    let bin: str = if b.len() > 0u64 { b } else { "ferro" }
+    let out: str = std.sys.Process.capture_sh("'${bin}' build --plugger examples/hello_shell/plugger.lock '${tmp}/app.ferro' -o '${tmp}/app' 2>&1")
+    if !out.contains("built native executable") { std.sys.Stdio.write_out(out) }
+    assert out.contains("built native executable")
+}
+
+priv fn mw_is_mac() -> bool {
+    std.sys.Process.capture_sh("uname -sm").trim().contains("Darwin arm64")
+}
+
+// Without a screen the shell names a link instead of opening it, so this opens no browser.
+test "mw_01_links_to_other_sites_leave_the_page_alone" {
+    if !mw_is_mac() { return () }
+    let tmp: str = std.sys.Process.capture_sh("mktemp -d /tmp/fp_mw.XXXXXX").trim()
+    assert tmp.starts_with("/tmp/fp_mw.")
+    assert std.sys.Process.exec_sh("mkdir '${tmp}/web'") == 0i32
+    mw_put("${tmp}/app.ferro", "namespace plugger.app;\npub fn main() -> u8 {\n    let sh: PlatformShell = platform_create_shell()\n    match sh.use_app_files(ShellAppFiles { root: std.sys.Env.raw_arg(1u64) }) { .Ok(_) => {}, .Err(_) => { return 1u8 } }\n    match sh.open(ShellWindowSpec { title: \"t\", width: 400u32, height: 300u32, initial_html: \"\", headless: true }) { .Ok(_) => {}, .Err(_) => { return 2u8 } }\n    for i in 0..20u64 {\n        match sh.next_event(500u64) { .Err(_) => { return 3u8 }, .Ok(got) => match got { .None => {}, .Some(ev) => match ev { .IpcMessage { channel, body } => { platform_write_out(channel) ; platform_write_out(\"=\") ; platform_write_out(body) ; platform_write_out(\"\\n\") ; if channel == \"end\" { return 0u8 } }, _ => {} } } }\n    }\n    4u8\n}\n")
+    mw_put("${tmp}/web/index.html", "<!doctype html><body><script type=module>const wait=()=>new Promise(r=>setTimeout(r,150));const click=async(h,t)=>{const a=document.createElement('a');a.href=h;if(t)a.target=t;document.body.append(a);a.click();await wait()};await click('https://example.com/plain');await click('http://example.com/blank','_blank');await click('mailto:a@example.com');await click('file:///etc/hosts');await click('other-app://x');window.open('https://example.com/opened');await wait();location.href='https://example.com/script';await wait();const f=document.createElement('iframe');f.src='frame.html';const loaded=new Promise(r=>f.onload=r);document.body.append(f);await loaded;ferro.postMessage('still',location.href+' '+f.contentDocument.title);location.href='#part';await wait();ferro.postMessage('hash',location.hash);location.href='second.html';</script>")
+    mw_put("${tmp}/web/frame.html", "<title>framed</title>")
+    mw_put("${tmp}/web/second.html", "<script>ferro.postMessage('end',location.pathname)</script>")
+    mw_build(tmp)
+    let out: str = std.sys.Process.capture_sh("'${tmp}/app' '${tmp}/web' 2>'${tmp}/err'")
+    let errs: str = std.sys.Fs.read_str("${tmp}/err")
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp}'")
+    std.sys.Stdio.write_out("mw_01 ${out}${errs}")
+    // The page stays, and its own links, frames and parts still work
+    assert out.contains("still=ferro-app://localhost/index.html framed")
+    assert out.contains("hash=#part")
+    assert out.contains("end=/second.html")
+    // Web and mail links go to the default app. Nothing else does.
+    assert errs.contains("would open https://example.com/plain\n")
+    assert errs.contains("would open http://example.com/blank\n")
+    assert errs.contains("would open mailto:a@example.com\n")
+    assert errs.contains("would open https://example.com/opened\n")
+    assert errs.contains("would open https://example.com/script\n")
+    assert !errs.contains("would open file") && !errs.contains("would open other-app")
+}
+
+test "mw_02_a_real_window_has_menus_focus_and_a_minimum_size_and_ends_cleanly" {
+    if !mw_is_mac() { return () }
+    if std.sys.Env.var("CI").len() == 0u64 && std.sys.Env.var("FERRO_WINDOW_TESTS") != "1" {
+        std.sys.Stdio.write_out("mw_02 skipped: set FERRO_WINDOW_TESTS=1 to open real windows\n")
+        return ()
+    }
+    let tmp: str = std.sys.Process.capture_sh("mktemp -d /tmp/fp_mw.XXXXXX").trim()
+    assert tmp.starts_with("/tmp/fp_mw.")
+    mw_put("${tmp}/app.ferro", "namespace plugger.app;\n@link_name(\"objc_msgSend\")\nextern fn probe_at(obj: Ptr, sel: Ptr, i: i64) -> Ptr\n@link_name(\"objc_msgSend\")\nextern fn probe_count(obj: Ptr, sel: Ptr) -> i64\n@link_name(\"objc_msgSend\")\nextern fn probe_width(obj: Ptr, sel: Ptr) -> f64\n@link_name(\"objc_msgSend\")\nextern fn probe_later(obj: Ptr, sel: Ptr, what: Ptr, arg: Ptr, delay: f64)\nextern fn sel_getName(sel: Ptr) -> Ptr\npriv fn s(name: str) -> Ptr { sel_registerName(name.as_cstr()) }\npriv fn say(p: Ptr) { if !p.is_null() { platform_write_out(Ptr.to_str(objc_msg_0(p, s(\"UTF8String\")))) } }\npub fn main() -> u8 {\n    let sh: PlatformShell = platform_create_shell()\n    match sh.set_minimum_size(320u32, 200u32) { .Ok(_) => {}, .Err(_) => { return 1u8 } }\n    match sh.open(ShellWindowSpec { title: \"Window test\", width: 400u32, height: 300u32, initial_html: \"<p>x\", headless: false }) { .Ok(_) => {}, .Err(_) => { return 2u8 } }\n    let bar: Ptr = objc_msg_0(sh.app, s(\"mainMenu\"))\n    for m in 0..probe_count(bar, s(\"numberOfItems\")).to_u64() {\n        let menu: Ptr = objc_msg_0(probe_at(bar, s(\"itemAtIndex:\"), m.to_i64()), s(\"submenu\"))\n        platform_write_out(\"menu:\") ; say(objc_msg_0(menu, s(\"title\"))) ; platform_write_out(\"\\n\")\n        for i in 0..probe_count(menu, s(\"numberOfItems\")).to_u64() {\n            let item: Ptr = probe_at(menu, s(\"itemAtIndex:\"), i.to_i64())\n            let act: Ptr = objc_msg_0(item, s(\"action\"))\n            if !act.is_null() { platform_write_out(Ptr.to_str(sel_getName(act))) ; platform_write_out(\" \") ; say(objc_msg_0(item, s(\"keyEquivalent\"))) ; platform_write_out(\"\\n\") }\n        }\n    }\n    if objc_msg_0(sh.window, s(\"firstResponder\")).to_u64() == sh.webview.to_u64() { platform_write_out(\"page has focus\\n\") }\n    if probe_width(sh.window, s(\"contentMinSize\")) == 320.0 { platform_write_out(\"minimum set\\n\") }\n    let mode: str = std.sys.Env.raw_arg(1u64)\n    let later: Ptr = s(\"performSelector:withObject:afterDelay:\")\n    if mode == \"close\" { probe_later(sh.window, later, s(\"performClose:\"), Ptr.null(), 0.2) }\n    if mode == \"quit\" { probe_later(sh.app, later, s(\"terminate:\"), Ptr.null(), 0.2) }\n    if mode == \"menu\" {\n        let menu: Ptr = objc_msg_0(probe_at(bar, s(\"itemAtIndex:\"), 0i64), s(\"submenu\"))\n        let last: Ptr = probe_at(menu, s(\"itemAtIndex:\"), probe_count(menu, s(\"numberOfItems\")) - 1i64)\n        probe_later(objc_msg_0(last, s(\"target\")), later, objc_msg_0(last, s(\"action\")), last, 0.2)\n    }\n    let rc: u8 = sh.run_loop()\n    platform_write_out(\"returned\\n\")\n    sh.close()\n    rc\n}\n")
+    mw_build(tmp)
+    let modes: Vec<str> = "close quit menu".split(" ")
+    let i: u64 = 0u64
+    while i < modes.len() {
+        // The alarm ends a program whose run loop never returns
+        let out: str = std.sys.Process.capture_sh("perl -e 'alarm 10; exec @ARGV' '${tmp}/app' ${modes[i]}; echo code=$?")
+        std.sys.Stdio.write_out("mw_02 ${modes[i]} ${out}")
+        assert out.contains("returned\ncode=0")
+        assert out.contains("page has focus")
+        assert out.contains("minimum set")
+        assert out.contains("menu:Edit\nundo: z\nredo: Z\ncut: x\ncopy: c\npaste: v\nselectAll: a\n")
+        assert out.contains("hide: h\n") && out.contains("ferroQuit: q\n")
+        assert out.contains("menu:Window\nperformMiniaturize: m\nperformZoom: \nperformClose: w\n")
+        i = i + 1u64
+    }
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp}'")
+}
+
+test "mw_03_a_shell_without_a_minimum_size_says_so" {
+    let caps: ShellCapabilities = ShellCapabilities { target: "x", backend: "y", has_webview: true, has_eval_js: true }
+    assert !caps.has_minimum_size
+    let old: MockShell = MockShell.new("old")
+    let refused: bool = match old.set_minimum_size(1u32, 1u32) { .Ok(_) => false, .Err(_) => true }
+    assert refused
+}

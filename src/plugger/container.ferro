@@ -274,3 +274,31 @@ pub fn kernel_dispatch<S: ShellProvider>(mut k: PluggerContainer, mut s: S, cmd:
     }
     res
 }
+
+// Takes the next event from the shell through the same guard, audit, dead letters and event log as a
+// command. The program gets the message as the page sent it. The event log keeps it without secrets.
+pub fn kernel_next_event<S: ShellProvider>(mut k: PluggerContainer, mut s: S, wait_ms: u64) -> Result<Option<ShellEvent>, str> {
+    let got: Option<ShellEvent> = match s.next_event(wait_ms) {
+        .Ok(v) => v,
+        .Err(e) => { return Result<Option<ShellEvent>, str>.Err(e) },
+    }
+    match got {
+        .None => {},
+        .Some(ev) => {
+            let env: PluggerEnvelope = wrap_envelope(CorrelationId.mint(), ev, std.perf.now_ns())
+            k.audit.record("pre", env)
+            match ev {
+                .IpcMessage { body, .. } => {
+                    if body.len() > k.guard.max_payload_bytes {
+                        k.dlq.push_dlq("guard:sz", env)
+                        return Result<Option<ShellEvent>, str>.Err("guard:sz")
+                    }
+                },
+                _ => {},
+            }
+            k.bus.publish(env.corr.to_hex(), env.op, redact_secrets_in_str(env.payload), env.ts_ns)
+            k.audit.record("post", env)
+        },
+    }
+    Result<Option<ShellEvent>, str>.Ok(got)
+}

@@ -17,7 +17,7 @@
         "../../providers/shell_cloudflare_worker/provider.ferro"
       ],
       "link_flags": [],
-      "sha256": "aae01c142389d050633f71cef0d5fe69e73144747c4449c96bf7047948a65fd9"
+      "sha256": "858af16b6232e9ddf1822cdad505ca80dd932b05e34b9250cd65a1981c3ae1c3"
     }
   }
 }
