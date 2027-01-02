@@ -31,8 +31,9 @@ pub fn run_shell_tck<S: ShellProvider>(mut s: S) -> TckReport {
         checks: Vec.new(),
     }
 
-    // 1. Capabilities non-empty
+    // 1. Capabilities non-empty, and an app origin exactly when the shell can show app files
     let c1: bool = caps.target.len() > 0u64 && caps.backend.len() > 0u64
+        && caps.has_app_files == (caps.app_origin.len() > 0u64)
     push_tck(mut rep, "capabilities_non_empty", c1, caps.backend)
 
     // 2. open(headless: true) -> .Ready

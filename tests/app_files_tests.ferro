@@ -1,0 +1,107 @@
+// Ferro Plugger — App files tests: a live headless WKWebView shows files from a folder.
+// The probe program is written at run time, so no native declaration lives outside providers/.
+namespace plugger.tests;
+
+priv fn af_ferro_bin() -> str {
+    let b: str = std.sys.Env.var("FERRO_BIN")
+    if b.len() > 0u64 { b } else { "ferro" }
+}
+
+// Opens a shell on a folder, runs the run loop until the page writes its answer in the title.
+priv fn af_probe_source() -> str {
+    "namespace plugger.app;\n@link_name(\"objc_msgSend\")\nextern fn probe_date(cls: Ptr, sel: Ptr, secs: f64) -> Ptr\npriv fn page_title(sh: PlatformShell) -> str {\n    let i: u64 = 0u64\n    while i < 200u64 {\n        let d: Ptr = probe_date(objc_getClass(\"NSDate\".as_cstr()), sel_registerName(\"dateWithTimeIntervalSinceNow:\".as_cstr()), 0.05)\n        let rl: Ptr = objc_msg_0(objc_getClass(\"NSRunLoop\".as_cstr()), sel_registerName(\"currentRunLoop\".as_cstr()))\n        objc_msg_v1(rl, sel_registerName(\"runUntilDate:\".as_cstr()), d)\n        let t: Ptr = objc_msg_0(sh.webview, sel_registerName(\"title\".as_cstr()))\n        if !t.is_null() {\n            let s: str = Ptr.to_str(objc_msg_0(t, sel_registerName(\"UTF8String\".as_cstr())))\n            if s.starts_with(\"R:\") { return s }\n        }\n        i = i + 1u64\n    }\n    \"timeout\"\n}\npub fn main() -> u8 {\n    let root: str = std.sys.Env.raw_arg(1u64)\n    let entry: str = std.sys.Env.raw_arg(2u64)\n    let html: str = std.sys.Env.raw_arg(3u64)\n    let later: str = std.sys.Env.raw_arg(4u64)\n    let sh: PlatformShell = platform_create_shell()\n    if root.len() > 0u64 {\n        match sh.use_app_files(ShellAppFiles { root: root, entry: entry }) {\n            .Ok(_) => {},\n            .Err(e) => { std.sys.Stdio.write_out(\"refused: \") ; std.sys.Stdio.write_out(e) ; return 3u8 },\n        }\n    }\n    match sh.open(ShellWindowSpec { title: \"t\", width: 400u32, height: 300u32, initial_html: html, headless: true }) {\n        .Ok(_) => {},\n        .Err(e) => { std.sys.Stdio.write_out(\"open failed: \") ; std.sys.Stdio.write_out(e) ; return 3u8 },\n    }\n    if later.len() > 0u64 { match sh.load_html(later) { .Ok(_) => {}, .Err(_) => {} } }\n    std.sys.Stdio.write_out(page_title(sh))\n    0u8\n}\n"
+}
+
+priv fn af_put(path: str, body: str) {
+    assert std.sys.Fs.write_str(path, body)
+}
+
+test "af_01_macos_shows_app_files_at_a_secure_origin_and_stays_in_the_folder" {
+    if std.sys.Process.capture_sh("uname -sm").trim().contains("Darwin arm64") == false { return () }
+    let bin: str = af_ferro_bin()
+    let tmp: str = std.sys.Process.capture_sh("mktemp -d /tmp/fp_af.XXXXXX").trim()
+    assert tmp.starts_with("/tmp/fp_af.")
+    assert std.sys.Process.exec_sh("mkdir -p '${tmp}/site/lib' '${tmp}/site/my folder' '${tmp}/site-other'") == 0i32
+
+    af_put("${tmp}/secret.txt", "SECRET")
+    af_put("${tmp}/site-other/secret.txt", "SECRET")
+    af_put("${tmp}/site/index.html", "<!doctype html><link rel=stylesheet href=style.css><body><script type=module src=main.js></script>")
+    af_put("${tmp}/site/style.css", "body{width:123px}")
+    af_put("${tmp}/site/lib/dep.js", "export const word='module';")
+    af_put("${tmp}/site/my folder/a b.txt", "spaced")
+    af_put("${tmp}/site/empty.txt", "")
+    af_put("${tmp}/site/main.js", "import {word} from './lib/dep.js';const o=['secure='+isSecureContext,'origin='+location.origin,word,'css='+getComputedStyle(document.body).width,'gpu='+!!navigator.gpu];const get=async(n,u,i)=>{let r;try{const x=await fetch(u,i);const b=await x.text();r=x.status+'/'+(x.headers.get('content-type')||'')+'/'+(b.includes('SECRET')?'LEAK':b.length)}catch(e){r='error'}o.push(n+'='+r)};await get('js','lib/dep.js');await get('svg','pic.svg');await get('font','f.woff2');await get('wasm','m.wasm');await get('space','my%20folder/a%20b.txt');await get('query','empty.txt?v=1');await get('inlink','in.txt');for(const[n,u]of Object.entries({up1:'..%2fsecret.txt',up2:'lib%2f..%2f..%2fsecret.txt',up3:'%2e%2e%2fsecret.txt',up4:'..%5csecret.txt',abs:'%2fetc%2fpasswd',nul:'style.css%00',filelink:'out.txt',dirlink:'outdir/secret.txt',sibling:'sib/secret.txt',dir:'lib',pipe:'pipe',bad:'%ff',missing:'nope.txt'}))await get(n,u);await get('post','style.css',{method:'POST',body:'x'});document.title='R:'+o.join(' ')+' end';")
+    af_put("${tmp}/site/pic.svg", "<svg/>")
+    af_put("${tmp}/site/f.woff2", "x")
+    af_put("${tmp}/site/m.wasm", "x")
+    af_put("${tmp}/site/later.js", "document.title='R:later secure='+isSecureContext+' origin='+location.origin;")
+    assert std.sys.Process.exec_sh("cd '${tmp}/site' && ln -s ../secret.txt out.txt && ln -s .. outdir && ln -s ../site-other sib && ln -s style.css in.txt && mkfifo pipe") == 0i32
+
+    af_put("${tmp}/probe.ferro", af_probe_source())
+    let build: str = std.sys.Process.capture_sh("'${bin}' build --plugger examples/hello_shell/plugger.lock '${tmp}/probe.ferro' -o '${tmp}/probe' 2>&1")
+    if !build.contains("built native executable") { std.sys.Stdio.write_out(build) }
+    assert build.contains("built native executable")
+
+    let page: str = std.sys.Process.capture_sh("'${tmp}/probe' '${tmp}/site' index.html '' ''")
+    let typed: str = std.sys.Process.capture_sh("'${tmp}/probe' '${tmp}/site' index.html '<script type=module src=later.js></script>' ''")
+    let later: str = std.sys.Process.capture_sh("'${tmp}/probe' '${tmp}/site' index.html '' '<script type=module src=later.js></script>'")
+    let plain: str = std.sys.Process.capture_sh("'${tmp}/probe' '' '' '<script>document.title=\"R:secure=\"+isSecureContext+\" origin=\"+origin</script>' ''")
+    let no_entry: str = std.sys.Process.capture_sh("'${tmp}/probe' '${tmp}/site' nope.html '' ''")
+    let link_entry: str = std.sys.Process.capture_sh("'${tmp}/probe' '${tmp}/site' out.txt '' ''")
+    let dir_entry: str = std.sys.Process.capture_sh("'${tmp}/probe' '${tmp}/site' lib '' ''")
+    let no_root: str = std.sys.Process.capture_sh("'${tmp}/probe' '${tmp}/none' index.html '' ''")
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp}'")
+    std.sys.Stdio.write_out("af_01 ${page}\n")
+
+    // A real, secure origin, with relative modules and styles
+    assert page.contains("secure=true origin=ferro-app://localhost module css=123px")
+    assert page.contains(" end")
+    assert page.contains("js=200/text/javascript; charset=utf-8/27 ")
+    assert page.contains("svg=200/image/svg+xml")
+    assert page.contains("font=200/font/woff2/1 ")
+    assert page.contains("wasm=200/application/wasm/1 ")
+    assert page.contains("space=200/text/plain; charset=utf-8/6 ")
+    assert page.contains("query=200/text/plain; charset=utf-8/0 ")
+    assert page.contains("inlink=200/")
+    // Nothing outside the folder, through a path or a link
+    assert !page.contains("LEAK")
+    let refused: Vec<str> = "up1 up2 up3 up4 abs nul filelink dirlink sibling dir pipe bad missing".split(" ")
+    let i: u64 = 0u64
+    while i < refused.len() {
+        assert page.contains(" ${refused[i]}=404/")
+        i = i + 1u64
+    }
+    assert page.contains(" post=405/")
+    // HTML from the program shares the same origin and files
+    assert typed.contains("R:later secure=true origin=ferro-app://localhost")
+    assert later.contains("R:later secure=true origin=ferro-app://localhost")
+    // Without a folder the shell behaves as before
+    assert plain.contains("R:secure=false origin=null")
+    // A wrong folder or first page is an error, not an empty window
+    assert no_entry.starts_with("refused:")
+    assert link_entry.starts_with("refused:")
+    assert dir_entry.starts_with("refused:")
+    assert no_root.starts_with("refused:")
+}
+
+test "af_02_a_shell_without_app_files_says_so_and_refuses" {
+    let caps: ShellCapabilities = ShellCapabilities { target: "x", backend: "y", has_webview: true, has_eval_js: true }
+    assert !caps.has_app_files
+    assert caps.app_origin.len() == 0u64
+
+    let bin: str = af_ferro_bin()
+    let tmp: str = std.sys.Process.capture_sh("mktemp -d /tmp/fp_af.XXXXXX").trim()
+    assert tmp.starts_with("/tmp/fp_af.")
+    af_put("${tmp}/app.ferro", "namespace plugger.app;\npub fn main() -> u8 {\n    let sh: PlatformShell = platform_create_shell()\n    let caps: ShellCapabilities = sh.capabilities()\n    let direct: str = match sh.use_app_files(ShellAppFiles { root: \"/tmp\" }) { .Ok(_) => \"accepted\", .Err(_) => \"refused\" }\n    if caps.has_app_files { std.sys.Stdio.write_out(\"claims support \") }\n    std.sys.Stdio.write_out(direct)\n    0u8\n}\n")
+    let locks: Vec<str> = "plugger.tui.lock plugger.swiftui.lock plugger.daemon.lock".split(" ")
+    let i: u64 = 0u64
+    while i < locks.len() {
+        let rc: i32 = std.sys.Process.exec_sh("'${bin}' build --plugger examples/hello_shell/${locks[i]} '${tmp}/app.ferro' -o '${tmp}/app' >/dev/null 2>&1")
+        assert rc == 0i32
+        let out: str = std.sys.Process.capture_sh("'${tmp}/app'")
+        assert out.contains("refused")
+        assert !out.contains("claims support")
+        i = i + 1u64
+    }
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp}'")
+}

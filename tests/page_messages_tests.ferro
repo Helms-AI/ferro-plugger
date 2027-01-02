@@ -1,0 +1,105 @@
+// Ferro Plugger — Page message tests: a live headless WKWebView talks to a program that uses only the contract.
+namespace plugger.tests;
+
+priv fn pm_put(path: str, body: str) {
+    assert std.sys.Fs.write_str(path, body)
+}
+
+// Prints each message, answers "ask", and stops on "done" or after about ten seconds of silence.
+priv fn pm_app_source() -> str {
+    "namespace plugger.app;\npub fn main() -> u8 {\n    let sh: PlatformShell = platform_create_shell()\n    let caps: ShellCapabilities = sh.capabilities()\n    let b: PluggerKernelBuilder = PluggerKernelBuilder.new()\n    let k: PluggerContainer = match b.build() { .Ok(c) => c, .Err(_) => { return 9u8 } }\n    match sh.next_event(0u64) { .Ok(_) => platform_write_out(\"early event\"), .Err(_) => platform_write_out(\"[not open]\") }\n    match sh.use_app_files(ShellAppFiles { root: std.sys.Env.raw_arg(1u64) }) { .Ok(_) => {}, .Err(e) => { platform_write_out(e) ; return 1u8 } }\n    match sh.open(ShellWindowSpec { title: \"t\", width: 400u32, height: 300u32, initial_html: \"\", headless: true }) { .Ok(_) => {}, .Err(_) => { return 2u8 } }\n    if caps.has_page_messages && caps.max_message_bytes == 65536u64 { platform_write_out(\"[able]\") }\n    let quiet: u64 = 0u64\n    while quiet < 20u64 {\n        match kernel_next_event(mut k, mut sh, 500u64) {\n            .Err(_) => platform_write_out(\"[refused]\"),\n            .Ok(got) => match got {\n                .None => { quiet = quiet + 1u64 },\n                .Some(ev) => match ev {\n                    .IpcMessage { channel, body } => {\n                        quiet = 0u64\n                        platform_write_out(\"[\") ; platform_write_out(channel) ; platform_write_out(\"=\")\n                        if body.len() > 100u64 { platform_write_out(\"bytes:\") ; let n: str = \"\" ; n.push_u64(body.len()) ; platform_write_out(n) } else { platform_write_out(body) }\n                        platform_write_out(\"]\")\n                        if channel == \"ask\" { match sh.post_message(\"answer\", body) { .Ok(_) => {}, .Err(e) => platform_write_out(e) } }\n                        if channel == \"done\" { break }\n                    },\n                    _ => platform_write_out(\"[other]\"),\n                },\n            },\n        }\n    }\n    if k.bus.count() > 0u64 { platform_write_out(\"[published]\") }\n    sh.close()\n    match sh.next_event(0u64) { .Ok(got) => match got { .Some(ev) => match ev { .Closed => platform_write_out(\"[closed]\"), _ => {} }, .None => {} }, .Err(_) => platform_write_out(\"[after close]\") }\n    0u8\n}\n"
+}
+
+test "pm_01_macos_receives_page_messages_only_from_its_own_origin_and_within_the_limit" {
+    if std.sys.Process.capture_sh("uname -sm").trim().contains("Darwin arm64") == false { return () }
+    let b: str = std.sys.Env.var("FERRO_BIN")
+    let bin: str = if b.len() > 0u64 { b } else { "ferro" }
+    let tmp: str = std.sys.Process.capture_sh("mktemp -d /tmp/fp_pm.XXXXXX").trim()
+    assert tmp.starts_with("/tmp/fp_pm.")
+    assert std.sys.Process.exec_sh("mkdir '${tmp}/web'") == 0i32
+    pm_put("${tmp}/app.ferro", pm_app_source())
+    pm_put("${tmp}/web/index.html", "<!doctype html><body><script type=module src=main.js></script>")
+    pm_put("${tmp}/web/own.html", "<script>ferro.postMessage('own-frame','yes');parent.postMessage('own','*')</script>")
+    pm_put("${tmp}/web/main.js", "const raw=webkit.messageHandlers.ferroShell;const tries=f=>{try{f();return'sent'}catch(e){return e.name}};ferro.postMessage('hello','caf\\u00e9 \"q\" \\\\ \\n\\u{1F600}');ferroHostPost('{\"kind\":\"click\"}');ferro.postMessage('max','x'.repeat(65536));const o=[tries(()=>ferro.postMessage('big','x'.repeat(65537))),tries(()=>ferro.postMessage('wide','\\u00e9'.repeat(32769))),tries(()=>ferro.postMessage('obj',{a:1})),tries(()=>ferro.postMessage('','x'))];raw.postMessage({channel:'raw-big',body:'x'.repeat(65537)});raw.postMessage({channel:'raw-obj',body:{a:1}});raw.postMessage({channel:'c'.repeat(200),body:'x'});raw.postMessage({body:'no channel'});raw.postMessage('text');raw.postMessage(null);raw.postMessage([1]);raw.postMessage({channel:7,body:'x'});ferro.postMessage('tries',o.join());const code='webkit.messageHandlers.ferroShell&&webkit.messageHandlers.ferroShell.postMessage({channel:\"evil\",body:origin});parent.postMessage(typeof ferro,\"*\")';const frame=(k,v,s)=>new Promise(r=>{const f=document.createElement('iframe');if(s)f.sandbox='allow-scripts';f[k]=v;addEventListener('message',e=>{if(e.source===f.contentWindow)r(e.data)});document.body.append(f)});const html='<script>'+code+'<\\/script>';const a=await frame('srcdoc',html,true);const d=await frame('src','data:text/html,'+encodeURIComponent(html));await frame('src','own.html');ferro.postMessage('foreign',a+','+d);addEventListener('ferromessage',e=>{ferro.postMessage('done',e.detail.channel+':'+(e.detail.body==='\\u2028</script>\"\\'\\\\\\u0001'))});ferro.postMessage('ask','\\u2028</script>\"\\'\\\\\\u0001');")
+    let build: str = std.sys.Process.capture_sh("'${bin}' build --plugger examples/hello_shell/plugger.lock '${tmp}/app.ferro' -o '${tmp}/app' 2>&1")
+    if !build.contains("built native executable") { std.sys.Stdio.write_out(build) }
+    assert build.contains("built native executable")
+    let out: str = std.sys.Process.capture_sh("'${tmp}/app' '${tmp}/web' 2>'${tmp}/err'")
+    let errs: str = std.sys.Fs.read_str("${tmp}/err")
+    let _ = std.sys.Process.exec_sh("rm -rf '${tmp}'")
+    std.sys.Stdio.write_out("pm_01 ${out}\n")
+
+    assert out.starts_with("[not open][able]")
+    // Text arrives unchanged, in order, and the signed UI bridge needs no changes
+    assert out.contains("[hello=café \"q\" \\ \n😀][ui-bridge={\"kind\":\"click\"}][max=bytes:65536]")
+    // The page hears about a bad message at once
+    assert out.contains("[tries=RangeError,RangeError,TypeError,TypeError]")
+    // A page that skips the helper is refused by the shell, and the developer can see why
+    assert !out.contains("raw-") && !out.contains("no channel") && !out.contains("[refused]")
+    assert errs.contains("page message refused: larger than 65536 bytes")
+    assert errs.contains("page message refused: needs a channel and a text body")
+    // Another origin in a frame is refused, and gets no helper
+    assert !out.contains("evil")
+    assert errs.contains("page message refused: not from this app")
+    assert out.contains("[own-frame=yes]")
+    assert out.contains("[foreign=undefined,undefined]")
+    // The program can answer
+    assert out.contains("[done=answer:true]")
+    assert out.contains("[published][closed]")
+}
+
+test "pm_02_the_kernel_checks_page_messages_and_older_shells_refuse" {
+    let caps: ShellCapabilities = ShellCapabilities { target: "x", backend: "y", has_webview: true, has_eval_js: true }
+    assert !caps.has_page_messages
+    assert caps.max_message_bytes == 0u64
+
+    let b: PluggerKernelBuilder = PluggerKernelBuilder.new()
+    b.with_max_payload(16u64)
+    let k: PluggerContainer = match b.build() { .Ok(c) => c, .Err(_) => PluggerContainer.empty() }
+    let old: MockShell = MockShell.new("old")
+    let old_refuses: bool = match kernel_next_event(mut k, mut old, 0u64) { .Ok(_) => false, .Err(_) => true }
+    assert old_refuses
+    let no_post: bool = match old.post_message("a", "b") { .Ok(_) => false, .Err(_) => true }
+    assert no_post
+    assert k.dlq.len() == 0u64
+
+    let sh: QueueShell = QueueShell { bodies: Vec.new() }
+    sh.bodies.push("far too long for this kernel")
+    sh.bodies.push("ghp_abc")
+    let big: bool = match kernel_next_event(mut k, mut sh, 0u64) { .Ok(_) => false, .Err(_) => true }
+    assert big
+    assert k.dlq.len() == 1u64
+    let body: str = match kernel_next_event(mut k, mut sh, 0u64) {
+        .Ok(got) => match got { .Some(ev) => shell_event_to_str(ev), .None => "none" },
+        .Err(e) => e,
+    }
+    // The program gets the message as sent. The event log keeps no secrets.
+    assert body == "ipc:c:ghp_abc"
+    assert k.bus.count() == 1u64
+    assert k.bus.events[0u64].topic == "ipc_message"
+    assert !k.bus.events[0u64].payload.contains("ghp_abc")
+    let empty: bool = match kernel_next_event(mut k, mut sh, 0u64) { .Ok(got) => match got { .None => true, .Some(_) => false }, .Err(_) => false }
+    assert empty
+}
+
+priv struct QueueShell {
+    pub bodies: Vec<str>,
+}
+
+impl ShellProvider for QueueShell {
+    fn capabilities(self) -> ShellCapabilities { ShellCapabilities { target: "t", backend: "queue", has_webview: false, has_eval_js: false, has_page_messages: true, max_message_bytes: 64u64 } }
+    fn open(mut self, spec: ShellWindowSpec) -> Result<ShellEvent, str> { Result<ShellEvent, str>.Ok(ShellEvent.Ready { backend: "queue" }) }
+    fn load_html(mut self, html: str) -> Result<ShellEvent, str> { Result<ShellEvent, str>.Ok(ShellEvent.Loaded { bytes: html.len() }) }
+    fn eval_js(mut self, script: str) -> Result<str, str> { Result<str, str>.Err(script) }
+    fn sys_sync(mut self, kind: str, payload: str) -> Result<ShellEvent, str> { Result<ShellEvent, str>.Err(payload) }
+    fn run_loop(mut self) -> u8 { 0u8 }
+    fn close(mut self) {}
+    fn next_event(mut self, wait_ms: u64) -> Result<Option<ShellEvent>, str> {
+        if self.bodies.len() == 0u64 { return Result<Option<ShellEvent>, str>.Ok(Option<ShellEvent>.None) }
+        let first: str = self.bodies[0u64]
+        let rest: Vec<str> = Vec.new()
+        for i in 1..self.bodies.len() { rest.push(self.bodies[i]) }
+        self.bodies = rest
+        Result<Option<ShellEvent>, str>.Ok(Option<ShellEvent>.Some(ShellEvent.IpcMessage { channel: "c", body: first }))
+    }
+}

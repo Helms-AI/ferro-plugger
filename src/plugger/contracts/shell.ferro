@@ -17,6 +17,12 @@ pub struct ShellWindowSpec {
     pub headless: bool,
 }
 
+// A folder of files shipped with the app, and the file in it to show first.
+pub struct ShellAppFiles {
+    pub root: str,
+    pub entry: str = "index.html",
+}
+
 pub enum ShellCommand {
     Open { spec: ShellWindowSpec },
     NavigateHtml { html: str },
@@ -38,6 +44,13 @@ pub struct ShellCapabilities {
     pub backend: str,
     pub has_webview: bool,
     pub has_eval_js: bool,
+    // Added within version 1, so a shell that leaves these out reports no support.
+    pub has_app_files: bool = false,
+    pub app_origin: str = "",
+    // The limit covers one message body in UTF-8 bytes, in both directions.
+    pub has_page_messages: bool = false,
+    pub max_message_bytes: u64 = 0u64,
+    pub has_minimum_size: bool = false,
 }
 
 pub trait ShellProvider {
@@ -48,6 +61,36 @@ pub trait ShellProvider {
     fn sys_sync(mut self, kind: str, payload: str) -> Result<ShellEvent, str>
     fn run_loop(mut self) -> u8
     fn close(mut self)
+
+    // Call before `open`. The page then has the address in `app_origin`, which the system treats as
+    // secure, and can load only what is inside the folder. `open` shows `entry` when its
+    // `initial_html` is empty. A shell that leaves this out refuses.
+    fn use_app_files(mut self, files: ShellAppFiles) -> Result<str, str> {
+        let _ = files
+        Result<str, str>.Err("shell: app files are not supported")
+    }
+
+    // Use in a loop in place of `run_loop`. Keeps the window working for up to `wait_ms`, and returns
+    // as soon as there is an event: `.IpcMessage` from the page, or `.Closed` when the window has gone.
+    // Only pages at `app_origin` can send. A shell that leaves these two calls out refuses them.
+    fn next_event(mut self, wait_ms: u64) -> Result<Option<ShellEvent>, str> {
+        let _ = wait_ms
+        Result<Option<ShellEvent>, str>.Err("shell: page messages are not supported")
+    }
+
+    // The page receives a `ferromessage` event with `detail.channel` and `detail.body`.
+    fn post_message(mut self, channel: str, body: str) -> Result<str, str> {
+        let _ = channel
+        let _ = body
+        Result<str, str>.Err("shell: page messages are not supported")
+    }
+
+    // The smallest content size, in points, that the user can give the window.
+    fn set_minimum_size(mut self, width: u32, height: u32) -> Result<str, str> {
+        let _ = width
+        let _ = height
+        Result<str, str>.Err("shell: a minimum size is not supported")
+    }
 }
 
 impl CanonicalPayload for ShellCommand {

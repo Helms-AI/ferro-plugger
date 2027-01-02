@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 - A website with documentation in `site/`.
+- An app can show a page from files it ships, at a secure origin. Call `use_app_files` before `open`. The macOS WKWebView shell serves the folder at `ferro-app://localhost`, so module scripts and relative files work without a local web server. WebGPU needs this secure origin, and a macOS version that offers it. The shell refuses every path and link that leaves the folder.
+- `ShellCapabilities` has `has_app_files` and `app_origin`. The new fields and the new call have defaults, so existing shells and apps still compile. A shell without this feature reports `false` and refuses the call.
+- A page can send messages to the program while the window runs, and the program can answer. Loop on `next_event`, or on `kernel_next_event` to add the guard, audit and event log, and answer with `post_message`. The macOS WKWebView shell accepts messages only from the app's own origin and only up to 65,536 bytes. `has_page_messages` and `max_message_bytes` report the feature. Other shells still compile and refuse the calls.
+- Events from the signed UI bridge arrive on the channel `ui-bridge`.
+- The macOS WKWebView window has app, Edit and Window menus, so Copy, Paste, Select All, Undo and Quit work in the page. An app that made its own menu first keeps it.
+- `set_minimum_size` limits how small the user can make the window. `has_minimum_size` reports it.
 
 ### Changed
 - Checks, tests and releases use the shared Ferro pipeline, and new work goes to `develop`.
@@ -15,6 +21,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The macOS SwiftUI template uses `@ferro/theme@2` release `v0.6.1`, which supplies `--ui-accent-text`.
 
 ### Fixed
+- On macOS, `run_loop` returns when the window closes or the user quits. It used to keep the app running without a window, or end the process before the program could finish.
+- On macOS, clicked web and mail links to another site, and `window.open`, open in the user's default app. They used to replace the page or do nothing. With app files, every move to another site does this.
+- On macOS, the page has keyboard focus when the window opens.
+- The macOS WKWebView shell stops the page when the shell closes. It used to keep running without a window.
 - The small label on the macOS waiting page and in the `hello_shell` example is readable in the dark `ferro` theme. It uses `--ui-accent-text` and falls back to `--ui-accent`.
 
 ## [0.6.0] - 2027-01-01
