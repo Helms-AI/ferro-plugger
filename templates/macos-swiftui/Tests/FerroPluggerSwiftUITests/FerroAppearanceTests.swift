@@ -249,6 +249,7 @@ extension FerroAppearanceTests {
             XCTAssertTrue(sample.contains("var(--ui-\(role),"), role)
             XCTAssertTrue(FerroShellModel.defaultPosterHTML.contains("var(--ui-\(role),"), role)
         }
+        XCTAssertTrue(sample.contains("small{color:var(--ui-accent-text,var(--ui-accent,#7dd3fc))"))
     }
 }
 
@@ -283,5 +284,46 @@ extension FerroAppearanceTests {
         ) as? String
         XCTAssertEqual(updated, try XCTUnwrap(next.snapshot?.tokens.bg_canvas))
         XCTAssertNotEqual(updated, source.read(system: f.system).snapshot?.tokens.bg_canvas)
+    }
+}
+
+extension FerroAppearanceTests {
+    @MainActor
+    func testPosterLabelUsesReadableAccentTextInDarkFerro() async throws {
+        let f = try AppearanceFixture()
+        defer { f.clean() }
+        try Data(f.config.replacingOccurrences(of: "ada.midnight", with: "ferro").utf8).write(to: f.preference)
+        let input = FerroAppearanceSource(directory: f.home).read(system: f.system)
+        XCTAssertEqual(input.snapshot?.tokens.accent, "#dc2626")
+        let engineColor = try await posterLabelColor(css: XCTUnwrap(input.css))
+        XCTAssertEqual(engineColor, "rgb(255, 151, 139)")
+        // An engine without the text role must still color the label.
+        let olderEngineColor = try await posterLabelColor(css: ":root { --ui-accent: #1d4ed8; }")
+        XCTAssertEqual(olderEngineColor, "rgb(29, 78, 216)")
+    }
+
+    @MainActor
+    private func posterLabelColor(css: String) async throws -> String? {
+        let web = WKWebView()
+        let coordinator = WebViewSurface.Coordinator()
+        web.navigationDelegate = coordinator
+        coordinator.css = css
+        web.loadHTMLString(FerroShellModel.defaultPosterHTML, baseURL: nil)
+        // The engine style arrives after load, so wait for its accent first.
+        let readLabel = """
+        (() => {
+          const label = document.querySelector('.meta');
+          const ready = getComputedStyle(document.documentElement).getPropertyValue('--ui-accent').trim();
+          return label && ready ? getComputedStyle(label).color : '';
+        })()
+        """
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(8))
+        while clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+            if web.isLoading { continue }
+            if let color = try await web.evaluateJavaScript(readLabel) as? String, !color.isEmpty { return color }
+        }
+        return nil
     }
 }

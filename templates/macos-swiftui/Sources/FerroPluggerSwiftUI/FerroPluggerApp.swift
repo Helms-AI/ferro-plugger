@@ -413,7 +413,7 @@ final class FerroShellModel {
         max-width: 460px; padding: 28px 32px; border-radius: 10px;
         background: var(--ui-bg-surface, Field); border: 1px solid var(--ui-border-subtle, ButtonBorder);
       }
-      .meta { color: var(--ui-accent, LinkText); font: 12px ui-monospace, SFMono-Regular, monospace; }
+      .meta { color: var(--ui-accent-text, var(--ui-accent, LinkText)); font: 12px ui-monospace, SFMono-Regular, monospace; }
       h1 { margin: 8px 0 10px; font-size: 19px; font-weight: 600; }
       p { margin: 0; color: var(--ui-text-secondary, FieldText); }
     </style>
