@@ -5,6 +5,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.7.1] - 2027-01-02
+
+### Fixed
+- The library compiles with the coming Ferro 0.6.0 too, which no longer lets a program ignore the result of `validate_utf8`. It behaves the same with Ferro 0.5.2.
+
 ## [0.7.0] - 2027-01-02
 
 ### Added
