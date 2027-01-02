@@ -21,6 +21,13 @@ The shell makes an `NSWindow` with a `WKWebView` inside. It links two libraries 
 
 Call `load_html` to show another page and `eval_js` to run JavaScript in it.
 
+The window behaves like any other on a Mac:
+
+- It has the usual app, Edit and Window menus. To use your own, set the main menu before `open`.
+- Closing the window or quitting ends `run_loop`, so your program can save its work before it returns.
+- Clicked links to other sites, and `window.open`, open in the visitor’s own browser or mail app. Only `http`, `https` and `mailto` links do. With app files, every move to another site does this, clicked or not.
+- Call `set_minimum_size(width, height)` to stop the window from getting too small.
+
 ## Show files that ship with your app
 
 Choose a folder before you open the window, and leave `initial_html` empty:

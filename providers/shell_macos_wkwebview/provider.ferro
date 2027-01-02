@@ -56,6 +56,14 @@ extern fn objc_msg_event(obj: Ptr, sel: Ptr, kind: u64, x: f64, y: f64, flags: u
 extern fn objc_msg_post(obj: Ptr, sel: Ptr, event: Ptr, at_start: i8)
 @link_name("objc_msgSend")
 extern fn objc_msg_call(obj: Ptr, sel: Ptr, script: Ptr, args: Ptr, frame: Ptr, world: Ptr, done: Ptr)
+@link_name("objc_msgSend")
+extern fn objc_msg_size(obj: Ptr, sel: Ptr, width: f64, height: f64)
+@link_name("objc_msgSend")
+extern fn objc_msg_i64_get(obj: Ptr, sel: Ptr) -> i64
+@link_name("objc_msgSend")
+extern fn objc_msg_u32(obj: Ptr, sel: Ptr, a0: u32) -> Ptr
+@link_name("objc_msgSend")
+extern fn objc_msg_item(obj: Ptr, sel: Ptr, title: Ptr, action: Ptr, key: Ptr) -> Ptr
 extern fn calloc(n: u64, size: u64) -> Ptr
 extern fn free(p: Ptr)
 extern fn realpath(path: Ptr, out: Ptr) -> Ptr
@@ -372,6 +380,146 @@ priv fn host_window_closed(this: Ptr, _cmd: Ptr, _note: Ptr) {
     push_event(this, objc_msg_0(objc_getClass("NSArray".as_cstr()), sel_registerName("array".as_cstr())))
 }
 
+// The menu item Quit, and every other way to quit, ends the loop like closing the window does. The
+// program can then finish its work and return.
+priv fn host_quit(this: Ptr, _cmd: Ptr, _sender: Ptr) {
+    host_window_closed(this, _cmd, _sender)
+}
+
+// -[FerroShellHost applicationShouldTerminate:]. `terminate:` would end the process without going back
+// to the program, so refuse it and send the event. Log out, restart and shut down carry the reason
+// "why?" and must not be refused.
+priv fn host_should_terminate(this: Ptr, _cmd: Ptr, _app: Ptr) -> u64 {
+    let manager: Ptr = objc_msg_0(objc_getClass("NSAppleEventManager".as_cstr()), sel_registerName("sharedAppleEventManager".as_cstr()))
+    let event: Ptr = objc_msg_0(manager, sel_registerName("currentAppleEvent".as_cstr()))
+    if !event.is_null() {
+        let reason: Ptr = objc_msg_u32(event, sel_registerName("attributeDescriptorForKeyword:".as_cstr()), 2003335487u32)
+        if !reason.is_null() { return 1u64 }
+    }
+    host_window_closed(this, _cmd, _app)
+    0u64
+}
+
+// ---- Links: the page stays, and web and mail links open in the user's own apps ----
+
+priv fn url_text(url: Ptr) -> str {
+    if url.is_null() { return "" }
+    let s: Ptr = objc_msg_0(objc_msg_0(url, sel_registerName("absoluteString".as_cstr())), sel_registerName("UTF8String".as_cstr()))
+    if s.is_null() { "" } else { Ptr.to_str(s) }
+}
+
+// "scheme://host:port" of a web address, or "" when it has none.
+priv fn site_of(address: str) -> str {
+    let at: u64 = address.find("://")
+    if at >= address.len() { return "" }
+    let out: str = ""
+    let slashes: u64 = 0u64
+    for i in 0..address.len() {
+        let b: u8 = address.byte(i)
+        if b == 47u8 { slashes = slashes + 1u64 }
+        if slashes == 3u64 || b == 63u8 || b == 35u8 { break }
+        out.push_byte(b)
+    }
+    out
+}
+
+priv fn open_outside(this: Ptr, url: Ptr, address: str) {
+    if !address.starts_with("https://") && !address.starts_with("http://") && !address.starts_with("mailto:") { return () }
+    if objc_getAssociatedObject(this, sel_registerName("ferroApp".as_cstr())).is_null() {
+        std.sys.Stdio.write_err("macos-wkwebview: no screen, would open ${address}\n")
+        return ()
+    }
+    let space: Ptr = objc_msg_0(objc_getClass("NSWorkspace".as_cstr()), sel_registerName("sharedWorkspace".as_cstr()))
+    let _ = objc_msg_1(space, sel_registerName("openURL:".as_cstr()), url)
+}
+
+// -[FerroShellHost webView:decidePolicyForNavigationAction:decisionHandler:]
+priv fn host_navigate(this: Ptr, _cmd: Ptr, view: Ptr, action: Ptr, decide: Ptr) {
+    let url: Ptr = objc_msg_0(objc_msg_0(action, sel_registerName("request".as_cstr())), sel_registerName("URL".as_cstr()))
+    let address: str = url_text(url)
+    let frame: Ptr = objc_msg_0(action, sel_registerName("targetFrame".as_cstr()))
+    let in_frame: bool = !frame.is_null() && objc_msg_u64(frame, sel_registerName("isMainFrame".as_cstr())) % 256u64 == 0u64
+    let here: str = url_text(objc_msg_0(view, sel_registerName("URL".as_cstr())))
+    // 0 = WKNavigationTypeLinkActivated
+    let clicked: bool = objc_msg_i64_get(action, sel_registerName("navigationType".as_cstr())) == 0i64
+    let app_files: bool = !objc_getAssociatedObject(this, sel_registerName("ferroAppFiles".as_cstr())).is_null()
+    // With app files only the app's own pages fill the window. Without them a program may still send
+    // the page elsewhere, such as to its own local server, and only clicked links to another site leave.
+    let stays: bool = if frame.is_null() { false }
+        else if in_frame { true }
+        else if app_files { site_of(address) == app_origin() || address == "about:blank" }
+        else { !clicked || site_of(address) == site_of(here) }
+    if !stays { open_outside(this, url, address) }
+    // `decide` is a block that takes one number: 1 allows, 0 cancels. Ferro cannot call a block, so an
+    // index set holding that one number calls it once.
+    let answer: Ptr = objc_msg_at(objc_getClass("NSIndexSet".as_cstr()), sel_registerName("indexSetWithIndex:".as_cstr()), if stays { 1u64 } else { 0u64 })
+    objc_msg_v1(answer, sel_registerName("enumerateIndexesUsingBlock:".as_cstr()), decide)
+}
+
+// -[FerroShellHost webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:].
+// `window.open` comes here. There is one window, so the page gets null and a web link opens outside.
+priv fn host_new_window(this: Ptr, _cmd: Ptr, _view: Ptr, _config: Ptr, action: Ptr, _features: Ptr) -> Ptr {
+    let url: Ptr = objc_msg_0(objc_msg_0(action, sel_registerName("request".as_cstr())), sel_registerName("URL".as_cstr()))
+    open_outside(this, url, url_text(url))
+    Ptr.null()
+}
+
+// ---- Menus ----
+
+priv fn add_menu(bar: Ptr, title: str) -> Ptr {
+    let menu: Ptr = objc_msg_1(objc_msg_0(objc_getClass("NSMenu".as_cstr()), sel_registerName("alloc".as_cstr())), sel_registerName("initWithTitle:".as_cstr()), ns_string_from(title))
+    let item: Ptr = add_item(bar, title, "", "")
+    objc_msg_v1(item, sel_registerName("setSubmenu:".as_cstr()), menu)
+    objc_msg_v0(menu, sel_registerName("release".as_cstr()))
+    menu
+}
+
+// An item without a target goes to whatever has focus, so the page handles the Edit menu itself.
+priv fn add_item(menu: Ptr, title: str, action: str, key: str) -> Ptr {
+    let act: Ptr = if action.len() == 0u64 { Ptr.null() } else { sel_registerName(action.as_cstr()) }
+    objc_msg_item(menu, sel_registerName("addItemWithTitle:action:keyEquivalent:".as_cstr()), ns_string_from(title), act, ns_string_from(key))
+}
+
+priv fn add_line(menu: Ptr) {
+    let line: Ptr = objc_msg_0(objc_getClass("NSMenuItem".as_cstr()), sel_registerName("separatorItem".as_cstr()))
+    objc_msg_v1(menu, sel_registerName("addItem:".as_cstr()), line)
+}
+
+priv fn add_standard_menus(app: Ptr, host: Ptr) {
+    let me: Ptr = objc_msg_0(objc_getClass("NSRunningApplication".as_cstr()), sel_registerName("currentApplication".as_cstr()))
+    let name: str = match bounded_text(objc_msg_0(me, sel_registerName("localizedName".as_cstr())), 255u64) { .Some(s) => s, .None => "App" }
+    let bar: Ptr = objc_msg_0(objc_msg_0(objc_getClass("NSMenu".as_cstr()), sel_registerName("alloc".as_cstr())), sel_registerName("init".as_cstr()))
+
+    let main: Ptr = add_menu(bar, name)
+    let _ = add_item(main, "About ${name}", "orderFrontStandardAboutPanel:", "")
+    add_line(main)
+    let _ = add_item(main, "Hide ${name}", "hide:", "h")
+    let others: Ptr = add_item(main, "Hide Others", "hideOtherApplications:", "h")
+    // Command + Option
+    objc_msg_v_at(others, sel_registerName("setKeyEquivalentModifierMask:".as_cstr()), 1572864u64)
+    let _ = add_item(main, "Show All", "unhideAllApplications:", "")
+    add_line(main)
+    let quit: Ptr = add_item(main, "Quit ${name}", "ferroQuit:", "q")
+    objc_msg_v1(quit, sel_registerName("setTarget:".as_cstr()), host)
+
+    let edit: Ptr = add_menu(bar, "Edit")
+    let _ = add_item(edit, "Undo", "undo:", "z")
+    let _ = add_item(edit, "Redo", "redo:", "Z")
+    add_line(edit)
+    let _ = add_item(edit, "Cut", "cut:", "x")
+    let _ = add_item(edit, "Copy", "copy:", "c")
+    let _ = add_item(edit, "Paste", "paste:", "v")
+    let _ = add_item(edit, "Select All", "selectAll:", "a")
+
+    let windows: Ptr = add_menu(bar, "Window")
+    let _ = add_item(windows, "Minimize", "performMiniaturize:", "m")
+    let _ = add_item(windows, "Zoom", "performZoom:", "")
+    let _ = add_item(windows, "Close", "performClose:", "w")
+
+    objc_msg_v1(app, sel_registerName("setMainMenu:".as_cstr()), bar)
+    objc_msg_v0(bar, sel_registerName("release".as_cstr()))
+}
+
 priv fn make_host(app: Ptr) -> Ptr {
     let name: str = "FerroShellHost"
     let cls: Ptr = objc_getClass(name.as_cstr())
@@ -380,6 +528,10 @@ priv fn make_host(app: Ptr) -> Ptr {
         if cls.is_null() { return cls }
         let _ = class_addMethod(cls, sel_registerName("userContentController:didReceiveScriptMessage:".as_cstr()), Ptr.of_fn(host_message), "v@:@@".as_cstr())
         let _ = class_addMethod(cls, sel_registerName("windowWillClose:".as_cstr()), Ptr.of_fn(host_window_closed), "v@:@".as_cstr())
+        let _ = class_addMethod(cls, sel_registerName("webView:decidePolicyForNavigationAction:decisionHandler:".as_cstr()), Ptr.of_fn(host_navigate), "v@:@@@?".as_cstr())
+        let _ = class_addMethod(cls, sel_registerName("webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:".as_cstr()), Ptr.of_fn(host_new_window), "@@:@@@@".as_cstr())
+        let _ = class_addMethod(cls, sel_registerName("applicationShouldTerminate:".as_cstr()), Ptr.of_fn(host_should_terminate), "Q@:@".as_cstr())
+        let _ = class_addMethod(cls, sel_registerName("ferroQuit:".as_cstr()), Ptr.of_fn(host_quit), "v@:@".as_cstr())
         let _ = class_addProtocol(cls, objc_getProtocol("WKScriptMessageHandler".as_cstr()))
         objc_registerClassPair(cls)
     }
@@ -402,6 +554,8 @@ pub struct PlatformShell {
     pub is_open: bool,
     pub user_agent: str,
     pub host: Ptr,
+    pub min_width: u32,
+    pub min_height: u32,
     pub app_root: str,
     pub app_entry: str,
 }
@@ -417,6 +571,8 @@ pub fn platform_create_shell() -> PlatformShell {
         is_open: false,
         user_agent: "",
         host: Ptr.null(),
+        min_width: 0u32,
+        min_height: 0u32,
         app_root: "",
         app_entry: "",
     }
@@ -439,6 +595,7 @@ impl ShellProvider for PlatformShell {
             has_app_files: true,
             app_origin: app_origin(),
             has_page_messages: true,
+            has_minimum_size: true,
             max_message_bytes: max_message_bytes(),
         }
     }
@@ -460,11 +617,14 @@ impl ShellProvider for PlatformShell {
 
         // Boot NSApplication BEFORE creating WKWebView/NSWindow in interactive mode
         let app: Ptr = Ptr.null()
+        let has_menus: bool = false
         if !spec.headless {
             let app_cls: Ptr = objc_getClass("NSApplication".as_cstr())
             if !app_cls.is_null() {
                 app = objc_msg_0(app_cls, sel_registerName("sharedApplication".as_cstr()))
                 let _ = objc_msg_i64(app, sel_registerName("setActivationPolicy:".as_cstr()), 0i64)
+                // An app that made its own menus keeps them. Look now: `finishLaunching` adds an empty one.
+                has_menus = !objc_msg_0(app, sel_registerName("mainMenu".as_cstr())).is_null()
                 objc_msg_v0(app, sel_registerName("finishLaunching".as_cstr()))
             }
         }
@@ -486,6 +646,7 @@ impl ShellProvider for PlatformShell {
             }
             let _ = objc_msg_2(cfg, sel_registerName("setURLSchemeHandler:forURLScheme:".as_cstr()), content, ns_string_from("ferro-app"))
             objc_msg_v0(content, sel_registerName("release".as_cstr()))
+            objc_setAssociatedObject(host, sel_registerName("ferroAppFiles".as_cstr()), host_queue(host), 1u64)
             let _ = objc_msg_2(ucc, sel_registerName("addScriptMessageHandler:name:".as_cstr()), host, ns_string_from("ferroShell"))
             // At document start, in every frame. The helper leaves frames from other origins alone.
             let helper: Ptr = objc_msg_us_init(
@@ -528,6 +689,8 @@ impl ShellProvider for PlatformShell {
             return Result<ShellEvent, str>.Err("macos-wkwebview: customUserAgent mismatch")
         }
 
+        objc_msg_v1(wv, sel_registerName("setNavigationDelegate:".as_cstr()), host)
+        objc_msg_v1(wv, sel_registerName("setUIDelegate:".as_cstr()), host)
         self.webview = wv
         self.host = host
         if self.app_root.len() > 0u64 && spec.initial_html.len() == 0u64 {
@@ -562,6 +725,10 @@ impl ShellProvider for PlatformShell {
                     // This shell owns the window, so closing it must not free it under `self.window`
                     objc_msg_v_i8(win, sel_registerName("setReleasedWhenClosed:".as_cstr()), 0i8)
                     objc_msg_v1(win, sel_registerName("setDelegate:".as_cstr()), host)
+                    objc_msg_size(win, sel_registerName("setContentMinSize:".as_cstr()), self.min_width.to_f64(), self.min_height.to_f64())
+                    let _ = objc_msg_1(win, sel_registerName("makeFirstResponder:".as_cstr()), wv)
+                    objc_msg_v1(app, sel_registerName("setDelegate:".as_cstr()), host)
+                    if !has_menus { add_standard_menus(app, host) }
                     objc_msg_v0(win, sel_registerName("center".as_cstr()))
                     objc_msg_v1(win, sel_registerName("makeKeyAndOrderFront:".as_cstr()), Ptr.null())
                     objc_msg_v0(win, sel_registerName("orderFrontRegardless".as_cstr()))
@@ -617,8 +784,12 @@ impl ShellProvider for PlatformShell {
     }
 
     pub fn run_loop(mut self) -> u8 {
-        if !self.headless && !self.app.is_null() {
-            objc_msg_v0(self.app, sel_registerName("run".as_cstr()))
+        // Ends when the window closes or the user quits. Page messages are dropped: use `next_event` for them.
+        while !self.headless && !self.app.is_null() {
+            match self.next_event(3600000u64) {
+                .Ok(_) => {},
+                .Err(_) => { return 1u8 },
+            }
         }
         0u8
     }
@@ -630,6 +801,7 @@ impl ShellProvider for PlatformShell {
             objc_msg_v0(self.window, sel_registerName("release".as_cstr()))
             self.window = Ptr.null()
         }
+        if !self.app.is_null() { objc_msg_v1(self.app, sel_registerName("setDelegate:".as_cstr()), Ptr.null()) }
         // Without this the page would keep running behind a closed window
         if !self.webview.is_null() { objc_msg_v0(self.webview, sel_registerName("release".as_cstr())) }
         self.webview = Ptr.null()
@@ -739,5 +911,14 @@ impl ShellProvider for PlatformShell {
             Ptr.null(),
         )
         Result<str, str>.Ok("sent")
+    }
+
+    pub fn set_minimum_size(mut self, width: u32, height: u32) -> Result<str, str> {
+        self.min_width = width
+        self.min_height = height
+        if !self.window.is_null() {
+            objc_msg_size(self.window, sel_registerName("setContentMinSize:".as_cstr()), width.to_f64(), height.to_f64())
+        }
+        Result<str, str>.Ok("set")
     }
 }

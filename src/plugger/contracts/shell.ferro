@@ -50,6 +50,7 @@ pub struct ShellCapabilities {
     // The limit covers one message body in UTF-8 bytes, in both directions.
     pub has_page_messages: bool = false,
     pub max_message_bytes: u64 = 0u64,
+    pub has_minimum_size: bool = false,
 }
 
 pub trait ShellProvider {
@@ -82,6 +83,13 @@ pub trait ShellProvider {
         let _ = channel
         let _ = body
         Result<str, str>.Err("shell: page messages are not supported")
+    }
+
+    // The smallest content size, in points, that the user can give the window.
+    fn set_minimum_size(mut self, width: u32, height: u32) -> Result<str, str> {
+        let _ = width
+        let _ = height
+        Result<str, str>.Err("shell: a minimum size is not supported")
     }
 }
 

@@ -14,6 +14,7 @@ pub trait ShellProvider {
     fn use_app_files(mut self, files: ShellAppFiles) -> Result<str, str>
     fn next_event(mut self, wait_ms: u64) -> Result<Option<ShellEvent>, str>
     fn post_message(mut self, channel: str, body: str) -> Result<str, str>
+    fn set_minimum_size(mut self, width: u32, height: u32) -> Result<str, str>
 }
 ```
 
@@ -29,6 +30,7 @@ pub trait ShellProvider {
 | `use_app_files` | Chooses a folder of files for the page, before `open`. Returns the address the page gets |
 | `next_event` | Waits up to `wait_ms` for a message from the page, or for the window to close |
 | `post_message` | Sends a message to the page |
+| `set_minimum_size` | Limits how small the window can get, if `has_minimum_size` is true |
 
 ## Ask what a shell can do
 
