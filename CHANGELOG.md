@@ -9,6 +9,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - A website with documentation in `site/`.
 
 ### Changed
+- Checks, tests and releases use the shared Ferro pipeline, and new work goes to `develop`.
+- New releases hold the library only. `ferro-architect` 0.6.0 stays available, and the [Ferro Architect](https://github.com/Helms-AI/ferro-architect) app replaces it.
 - `G001` skips the product website in the top-level `site/` folder. A `site` folder anywhere else is still checked.
 - The macOS SwiftUI template uses `@ferro/theme@2` release `v0.6.1`, which supplies `--ui-accent-text`.
 
