@@ -5,6 +5,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-02
+
 ### Added
 - A website with documentation in `site/`.
 - An app can show a page from files it ships, at a secure origin. Call `use_app_files` before `open`. The macOS WKWebView shell serves the folder at `ferro-app://localhost`, so module scripts and relative files work without a local web server. WebGPU needs this secure origin, and a macOS version that offers it. The shell refuses every path and link that leaves the folder.
