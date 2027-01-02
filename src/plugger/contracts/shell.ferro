@@ -17,6 +17,12 @@ pub struct ShellWindowSpec {
     pub headless: bool,
 }
 
+// A folder of files shipped with the app, and the file in it to show first.
+pub struct ShellAppFiles {
+    pub root: str,
+    pub entry: str = "index.html",
+}
+
 pub enum ShellCommand {
     Open { spec: ShellWindowSpec },
     NavigateHtml { html: str },
@@ -38,6 +44,9 @@ pub struct ShellCapabilities {
     pub backend: str,
     pub has_webview: bool,
     pub has_eval_js: bool,
+    // Added within version 1, so a shell that leaves these out reports no support.
+    pub has_app_files: bool = false,
+    pub app_origin: str = "",
 }
 
 pub trait ShellProvider {
@@ -48,6 +57,14 @@ pub trait ShellProvider {
     fn sys_sync(mut self, kind: str, payload: str) -> Result<ShellEvent, str>
     fn run_loop(mut self) -> u8
     fn close(mut self)
+
+    // Call before `open`. The page then has the address in `app_origin`, which the system treats as
+    // secure, and can load only what is inside the folder. `open` shows `entry` when its
+    // `initial_html` is empty. A shell that leaves this out refuses.
+    fn use_app_files(mut self, files: ShellAppFiles) -> Result<str, str> {
+        let _ = files
+        Result<str, str>.Err("shell: app files are not supported")
+    }
 }
 
 impl CanonicalPayload for ShellCommand {

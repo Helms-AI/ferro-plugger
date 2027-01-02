@@ -9,7 +9,7 @@ Create `providers/shell_<name>/provider.ferro`. It needs four things in `namespa
 1. A `PlatformShell` struct that holds the state.
 2. `platform_create_shell()`, which returns one.
 3. `platform_write_out(text)` and `platform_has_flag(flag)`. Most shells take both from `src/plugger/layers/posix_host.ferro`.
-4. `impl ShellProvider for PlatformShell`, with every call in [the contract](contract).
+4. `impl ShellProvider for PlatformShell`, with every call in [the contract](contract). You may leave out `use_app_files`. The shell then refuses it.
 
 The shortest example to copy is `providers/shell_tui/provider.ferro`.
 

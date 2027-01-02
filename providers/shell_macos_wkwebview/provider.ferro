@@ -25,10 +25,240 @@ extern fn objc_msg_us_init(obj: Ptr, sel: Ptr, src: Ptr, inj_time: i64, main_onl
 @link_name("objc_msgSend")
 extern fn objc_msg_win_init(obj: Ptr, sel: Ptr, x: f64, y: f64, w: f64, h: f64, style: u64, backing: u64, defer_f: i8) -> Ptr
 
+extern fn objc_allocateClassPair(parent: Ptr, name: Ptr, extra: u64) -> Ptr
+extern fn objc_registerClassPair(cls: Ptr)
+extern fn objc_getProtocol(name: Ptr) -> Ptr
+extern fn class_addProtocol(cls: Ptr, protocol: Ptr) -> i8
+extern fn class_addMethod(cls: Ptr, sel: Ptr, imp: Ptr, types: Ptr) -> i8
+extern fn objc_setAssociatedObject(obj: Ptr, key: Ptr, value: Ptr, policy: u64)
+extern fn objc_getAssociatedObject(obj: Ptr, key: Ptr) -> Ptr
+@link_name("objc_msgSend")
+extern fn objc_msg_response(obj: Ptr, sel: Ptr, url: Ptr, status: i64, version: Ptr, headers: Ptr) -> Ptr
+@link_name("objc_msgSend")
+extern fn objc_msg_bytes(obj: Ptr, sel: Ptr, bytes: Ptr, n: u64, free_when_done: i8) -> Ptr
+extern fn calloc(n: u64, size: u64) -> Ptr
+extern fn free(p: Ptr)
+extern fn realpath(path: Ptr, out: Ptr) -> Ptr
+@link_name("open")
+extern fn file_open(path: Ptr, flags: i32) -> i32
+@link_name("read")
+extern fn file_read(fd: i32, buf: Ptr, n: u64) -> i64
+@link_name("lseek")
+extern fn file_seek(fd: i32, off: i64, whence: i32) -> i64
+@link_name("close")
+extern fn file_close(fd: i32) -> i32
+
 priv fn ns_string_from(s: str) -> Ptr {
     let cls: Ptr = objc_getClass("NSString".as_cstr())
     let sel: Ptr = sel_registerName("stringWithUTF8String:".as_cstr())
     objc_msg_1(cls, sel, s.as_cstr())
+}
+
+// ---- App files: one folder, served at a secure origin ----
+
+priv fn app_origin() -> str { "ferro-app://localhost" }
+
+priv fn hex_digit(b: u8) -> u8 {
+    if b >= 48u8 && b <= 57u8 { return b - 48u8 }
+    let l: u8 = b | 32u8
+    if l >= 97u8 && l <= 102u8 { return l - 87u8 }
+    255u8
+}
+
+// Turns a page address into a path relative to the folder, or "" when it must be refused.
+// Decodes once, then refuses "." and ".." parts, backslashes, control bytes and bad UTF-8.
+priv fn app_relative_path(url: str) -> str {
+    let n: u64 = url.len()
+    let i: u64 = app_origin().len() + 1u64
+    if i > n || !url.starts_with(app_origin()) || url.byte(i - 1u64) != 47u8 { return "" }
+    let out: str = ""
+    while i < n {
+        let b: u8 = url.byte(i)
+        if b == 63u8 || b == 35u8 { break }
+        if b == 37u8 {
+            if i + 2u64 >= n { return "" }
+            let hi: u8 = hex_digit(url.byte(i + 1u64))
+            let lo: u8 = hex_digit(url.byte(i + 2u64))
+            if hi == 255u8 || lo == 255u8 { return "" }
+            b = hi * 16u8 + lo
+            i = i + 2u64
+        }
+        if b < 32u8 || b == 92u8 || b == 127u8 { return "" }
+        out.push_byte(b)
+        i = i + 1u64
+    }
+    if out.len() == 0u64 || out.byte(out.len() - 1u64) == 47u8 { out.push("index.html") }
+    if !is_utf8(out) { return "" }
+    let parts: Vec<str> = out.split("/")
+    let k: u64 = 0u64
+    while k < parts.len() {
+        if parts[k] == "" || parts[k] == "." || parts[k] == ".." { return "" }
+        k = k + 1u64
+    }
+    out
+}
+
+priv fn is_utf8(s: str) -> bool {
+    try {
+        std.bytes.validate_utf8(s)
+        true
+    } catch {
+        _ => false
+    }
+}
+
+priv fn resolved_path(path: str) -> str {
+    let buf: Ptr = calloc(1025u64, 1u64)
+    if buf.is_null() { return "" }
+    let out: str = if realpath(path.as_cstr(), buf).is_null() { "" } else { Ptr.to_str(buf) }
+    free(buf)
+    out
+}
+
+// Opens a file inside `root` (already resolved), or returns -1. Links are followed first and the
+// result must still be inside. O_NOFOLLOW_ANY then stops a link put there after that check.
+priv fn open_app_file(root: str, rel: str) -> i32 {
+    if rel.len() == 0u64 { return -1i32 }
+    let inside: str = root.clone()
+    if inside != "/" { inside.push("/") }
+    let asked: str = inside.clone()
+    asked.push(rel)
+    let full: str = resolved_path(asked)
+    if !full.starts_with(inside) { return -1i32 }
+    // O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY
+    file_open(full.as_cstr(), 553648132i32)
+}
+
+// Reads the whole file into NSData and closes it. Folders, pipes and failed reads give null.
+priv fn read_app_file(fd: i32) -> Ptr {
+    if fd < 0i32 { return Ptr.null() }
+    let size: i64 = file_seek(fd, 0i64, 2i32)
+    let buf: Ptr = if size < 0i64 || file_seek(fd, 0i64, 0i32) != 0i64 { Ptr.null() } else { calloc(size.to_u64() + 1u64, 1u64) }
+    if buf.is_null() {
+        let _ = file_close(fd)
+        return Ptr.null()
+    }
+    let got: u64 = 0u64
+    let last: i64 = 1i64
+    while last > 0i64 && got <= size.to_u64() {
+        last = file_read(fd, Ptr.from_u64(buf.to_u64() + got), size.to_u64() + 1u64 - got)
+        if last > 0i64 { got = got + last.to_u64() }
+    }
+    let _ = file_close(fd)
+    // A read error, or a file that grew while it was read, must not pass as a complete file
+    if last < 0i64 || got != size.to_u64() {
+        free(buf)
+        return Ptr.null()
+    }
+    let data: Ptr = objc_getClass("NSData".as_cstr())
+    objc_msg_bytes(data, sel_registerName("dataWithBytesNoCopy:length:freeWhenDone:".as_cstr()), buf, got, 1i8)
+}
+
+priv fn app_file_type(path: str) -> str {
+    let parts: Vec<str> = path.split(".")
+    let last: str = parts[parts.len() - 1u64]
+    let ext: str = ""
+    for i in 0..last.len() {
+        let b: u8 = last.byte(i)
+        ext.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+    }
+    if ext == "html" || ext == "htm" { return "text/html; charset=utf-8" }
+    if ext == "js" || ext == "mjs" { return "text/javascript; charset=utf-8" }
+    if ext == "css" { return "text/css; charset=utf-8" }
+    if ext == "json" || ext == "map" { return "application/json" }
+    if ext == "txt" || ext == "wgsl" || ext == "glsl" { return "text/plain; charset=utf-8" }
+    if ext == "wasm" { return "application/wasm" }
+    if ext == "svg" { return "image/svg+xml" }
+    if ext == "png" || ext == "gif" || ext == "webp" || ext == "avif" || ext == "jpeg" {
+        let t: str = "image/"
+        t.push(ext)
+        return t
+    }
+    if ext == "jpg" { return "image/jpeg" }
+    if ext == "ico" { return "image/x-icon" }
+    if ext == "woff2" || ext == "woff" || ext == "ttf" || ext == "otf" {
+        let t: str = "font/"
+        t.push(ext)
+        return t
+    }
+    if ext == "mp4" { return "video/mp4" }
+    if ext == "mp3" { return "audio/mpeg" }
+    if ext == "wav" { return "audio/wav" }
+    if ext == "pdf" { return "application/pdf" }
+    "application/octet-stream"
+}
+
+priv fn set_header(headers: Ptr, name: str, value: str) {
+    let _ = objc_msg_2(headers, sel_registerName("setObject:forKey:".as_cstr()), ns_string_from(value), ns_string_from(name))
+}
+
+// -[FerroAppFiles webView:startURLSchemeTask:]. It answers before it returns, so a task can
+// never be stopped halfway.
+priv fn app_file_start(this: Ptr, _cmd: Ptr, _view: Ptr, task: Ptr) {
+    let s_utf8: Ptr = sel_registerName("UTF8String".as_cstr())
+    let req: Ptr = objc_msg_0(task, sel_registerName("request".as_cstr()))
+    let url: Ptr = objc_msg_0(req, sel_registerName("URL".as_cstr()))
+    let method: str = Ptr.to_str(objc_msg_0(objc_msg_0(req, sel_registerName("HTTPMethod".as_cstr())), s_utf8))
+    let address: str = Ptr.to_str(objc_msg_0(objc_msg_0(url, sel_registerName("absoluteString".as_cstr())), s_utf8))
+    let root: str = Ptr.to_str(objc_msg_0(objc_getAssociatedObject(this, sel_registerName("ferroAppRoot".as_cstr())), s_utf8))
+
+    let headers: Ptr = objc_msg_0(objc_getClass("NSMutableDictionary".as_cstr()), sel_registerName("dictionary".as_cstr()))
+    let status: i64 = 405i64
+    let body: Ptr = Ptr.null()
+    if method == "GET" || method == "HEAD" {
+        let rel: str = app_relative_path(address)
+        body = read_app_file(open_app_file(root, rel))
+        status = if body.is_null() { 404i64 } else { 200i64 }
+        if !body.is_null() { set_header(headers, "Content-Type", app_file_type(rel)) }
+    }
+    set_header(headers, "X-Content-Type-Options", "nosniff")
+    set_header(headers, "Cache-Control", "no-cache")
+    let res: Ptr = objc_msg_response(
+        objc_msg_0(objc_getClass("NSHTTPURLResponse".as_cstr()), sel_registerName("alloc".as_cstr())),
+        sel_registerName("initWithURL:statusCode:HTTPVersion:headerFields:".as_cstr()),
+        url,
+        status,
+        ns_string_from("HTTP/1.1"),
+        headers,
+    )
+    objc_msg_v1(task, sel_registerName("didReceiveResponse:".as_cstr()), res)
+    objc_msg_v0(res, sel_registerName("release".as_cstr()))
+    if !body.is_null() && method == "GET" {
+        objc_msg_v1(task, sel_registerName("didReceiveData:".as_cstr()), body)
+    }
+    objc_msg_v0(task, sel_registerName("didFinish".as_cstr()))
+}
+
+priv fn app_file_stop(_this: Ptr, _cmd: Ptr, _view: Ptr, _task: Ptr) {}
+
+// An Objective-C object that serves `root`, or null when the class cannot be made.
+priv fn make_app_files_handler(root: str) -> Ptr {
+    let name: str = "FerroAppFiles"
+    let cls: Ptr = objc_getClass(name.as_cstr())
+    if cls.is_null() {
+        cls = objc_allocateClassPair(objc_getClass("NSObject".as_cstr()), name.as_cstr(), 0u64)
+        if cls.is_null() { return cls }
+        let _ = class_addMethod(cls, sel_registerName("webView:startURLSchemeTask:".as_cstr()), Ptr.of_fn(app_file_start), "v@:@@".as_cstr())
+        let _ = class_addMethod(cls, sel_registerName("webView:stopURLSchemeTask:".as_cstr()), Ptr.of_fn(app_file_stop), "v@:@@".as_cstr())
+        let _ = class_addProtocol(cls, objc_getProtocol("WKURLSchemeHandler".as_cstr()))
+        objc_registerClassPair(cls)
+    }
+    let obj: Ptr = objc_msg_0(objc_msg_0(cls, sel_registerName("alloc".as_cstr())), sel_registerName("init".as_cstr()))
+    if !obj.is_null() {
+        // 1 = OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        objc_setAssociatedObject(obj, sel_registerName("ferroAppRoot".as_cstr()), ns_string_from(root), 1u64)
+    }
+    obj
+}
+
+// The address of a file in the folder, with spaces and other special characters escaped.
+priv fn app_url(path: str) -> Ptr {
+    let set: Ptr = objc_msg_0(objc_getClass("NSCharacterSet".as_cstr()), sel_registerName("URLPathAllowedCharacterSet".as_cstr()))
+    let escaped: Ptr = objc_msg_1(ns_string_from(path), sel_registerName("stringByAddingPercentEncodingWithAllowedCharacters:".as_cstr()), set)
+    let full: str = app_origin()
+    full.push("/")
+    full.push(Ptr.to_str(objc_msg_0(escaped, sel_registerName("UTF8String".as_cstr()))))
+    objc_msg_1(objc_getClass("NSURL".as_cstr()), sel_registerName("URLWithString:".as_cstr()), ns_string_from(full))
 }
 
 pub struct PlatformShell {
@@ -40,6 +270,8 @@ pub struct PlatformShell {
     pub headless: bool,
     pub is_open: bool,
     pub user_agent: str,
+    pub app_root: str,
+    pub app_entry: str,
 }
 
 pub fn platform_create_shell() -> PlatformShell {
@@ -52,6 +284,15 @@ pub fn platform_create_shell() -> PlatformShell {
         headless: true,
         is_open: false,
         user_agent: "",
+        app_root: "",
+        app_entry: "",
+    }
+}
+
+impl PlatformShell {
+    priv fn show_html(self, html: str) {
+        let base: Ptr = if self.app_root.len() > 0u64 { app_url("") } else { Ptr.null() }
+        let _ = objc_msg_2(self.webview, sel_registerName("loadHTMLString:baseURL:".as_cstr()), ns_string_from(html), base)
     }
 }
 
@@ -62,6 +303,8 @@ impl ShellProvider for PlatformShell {
             backend: "macos-wkwebview",
             has_webview: true,
             has_eval_js: true,
+            has_app_files: true,
+            app_origin: app_origin(),
         }
     }
 
@@ -97,6 +340,15 @@ impl ShellProvider for PlatformShell {
         }
         let ucc: Ptr = objc_msg_0(cfg, sel_registerName("userContentController".as_cstr()))
 
+        if self.app_root.len() > 0u64 {
+            let content: Ptr = make_app_files_handler(self.app_root)
+            if content.is_null() {
+                return Result<ShellEvent, str>.Err("macos-wkwebview: app file handler failed")
+            }
+            let _ = objc_msg_2(cfg, sel_registerName("setURLSchemeHandler:forURLScheme:".as_cstr()), content, ns_string_from("ferro-app"))
+            objc_msg_v0(content, sel_registerName("release".as_cstr()))
+        }
+
         let s_wk_init: Ptr = sel_registerName("initWithFrame:configuration:".as_cstr())
         let wv: Ptr = objc_msg_wk_init(
             objc_msg_0(wk_cls, s_alloc),
@@ -126,11 +378,14 @@ impl ShellProvider for PlatformShell {
             return Result<ShellEvent, str>.Err("macos-wkwebview: customUserAgent mismatch")
         }
 
-        let s_load: Ptr = sel_registerName("loadHTMLString:baseURL:".as_cstr())
-        let html_ns: Ptr = ns_string_from(spec.initial_html)
-        let _ = objc_msg_2(wv, s_load, html_ns, Ptr.null())
-
         self.webview = wv
+        if self.app_root.len() > 0u64 && spec.initial_html.len() == 0u64 {
+            let req_cls: Ptr = objc_getClass("NSURLRequest".as_cstr())
+            let req: Ptr = objc_msg_1(req_cls, sel_registerName("requestWithURL:".as_cstr()), app_url(self.app_entry))
+            let _ = objc_msg_1(wv, sel_registerName("loadRequest:".as_cstr()), req)
+        } else {
+            self.show_html(spec.initial_html)
+        }
         self.ucc = ucc
         self.headless = spec.headless
         self.user_agent = ua_str
@@ -168,8 +423,7 @@ impl ShellProvider for PlatformShell {
 
     pub fn load_html(mut self, html: str) -> Result<ShellEvent, str> {
         if !self.webview.is_null() {
-            let s_load: Ptr = sel_registerName("loadHTMLString:baseURL:".as_cstr())
-            let _ = objc_msg_2(self.webview, s_load, ns_string_from(html), Ptr.null())
+            self.show_html(html)
         }
         Result<ShellEvent, str>.Ok(ShellEvent.Loaded { bytes: html.len() })
     }
@@ -224,5 +478,24 @@ impl ShellProvider for PlatformShell {
         self.ucc = Ptr.null()
         self.app = Ptr.null()
         self.is_open = false
+    }
+
+    pub fn use_app_files(mut self, files: ShellAppFiles) -> Result<str, str> {
+        // Checked now, so a mistake is an error and not an empty window
+        if self.is_open {
+            return Result<str, str>.Err("macos-wkwebview: choose app files before open")
+        }
+        let root: str = resolved_path(files.root)
+        if root.len() == 0u64 || !std.sys.Fs.is_dir(root) {
+            return Result<str, str>.Err("macos-wkwebview: the app files root is not a folder")
+        }
+        let fd: i32 = open_app_file(root, files.entry)
+        if fd >= 0i32 { let _ = file_close(fd) }
+        if fd < 0i32 || std.sys.Fs.is_dir("${root}/${files.entry}") {
+            return Result<str, str>.Err("macos-wkwebview: the entry is not a file in the app files root")
+        }
+        self.app_root = root
+        self.app_entry = files.entry
+        Result<str, str>.Ok(app_origin())
     }
 }

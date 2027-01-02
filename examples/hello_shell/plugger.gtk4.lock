@@ -21,7 +21,7 @@
         "-lgtk-4",
         "-lwebkitgtk-6.0"
       ],
-      "sha256": "66ce66e498085c340a8e80585c893a0eb2686ff44d710bf8978ed77c6e3918ba"
+      "sha256": "003ec3c46043799ed79f1c8615f1eebd9caac6bc72412bc73fcd21e91f1cafe0"
     },
     "linux-x86_64": {
       "provider_id": "shell-linux-gtk4-wayland",
@@ -43,7 +43,7 @@
         "-lgtk-4",
         "-lwebkitgtk-6.0"
       ],
-      "sha256": "66ce66e498085c340a8e80585c893a0eb2686ff44d710bf8978ed77c6e3918ba"
+      "sha256": "003ec3c46043799ed79f1c8615f1eebd9caac6bc72412bc73fcd21e91f1cafe0"
     }
   }
 }

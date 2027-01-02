@@ -21,6 +21,25 @@ The shell makes an `NSWindow` with a `WKWebView` inside. It links two libraries 
 
 Call `load_html` to show another page and `eval_js` to run JavaScript in it.
 
+## Show files that ship with your app
+
+Choose a folder before you open the window, and leave `initial_html` empty:
+
+```ferro
+match shell.use_app_files(ShellAppFiles { root: "/path/to/web", entry: "index.html" }) {
+    .Ok(_) => {},
+    .Err(e) => { platform_write_out(e) ; return 1u8 },
+}
+```
+
+The page opens at `ferro-app://localhost`. WebKit treats that address as secure, so WebGPU works, and so do module scripts, images and fonts with relative addresses. You don't need a web server.
+
+- The page can read only files inside the folder. A path or a link that leads outside gets a 404.
+- `use_app_files` returns an error if the folder or the first page is missing.
+- If you set `initial_html` as well, or call `load_html` later, that HTML gets the same address and can use the same files.
+- Without app files, a page has no address. WebGPU is missing and relative files don't load.
+- The shell reads a whole file at once, and it doesn't answer range requests. Large videos are a poor fit.
+
 ## A SwiftUI app
 
 Here Ferro does the work and a Swift app draws it. The two talk through standard input and output, one JSON message on each line.

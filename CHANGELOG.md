@@ -7,6 +7,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 - A website with documentation in `site/`.
+- An app can show a page from files it ships, at a secure origin. Call `use_app_files` before `open`. The macOS WKWebView shell serves the folder at `ferro-app://localhost`, so WebGPU, module scripts and relative files work without a local web server. It refuses every path and link that leaves the folder.
+- `ShellCapabilities` has `has_app_files` and `app_origin`. The new fields and the new call have defaults, so existing shells and apps still compile. A shell without this feature reports `false` and refuses the call.
 
 ### Changed
 - `G001` skips the product website in the top-level `site/` folder. A `site` folder anywhere else is still checked.
