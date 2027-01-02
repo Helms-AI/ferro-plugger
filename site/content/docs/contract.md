@@ -12,6 +12,8 @@ pub trait ShellProvider {
     fn run_loop(mut self) -> u8
     fn close(mut self)
     fn use_app_files(mut self, files: ShellAppFiles) -> Result<str, str>
+    fn next_event(mut self, wait_ms: u64) -> Result<Option<ShellEvent>, str>
+    fn post_message(mut self, channel: str, body: str) -> Result<str, str>
 }
 ```
 
@@ -25,6 +27,8 @@ pub trait ShellProvider {
 | `run_loop` | Waits for events until the visitor leaves, then returns the exit code |
 | `close` | Closes the shell. Calling it twice does no harm |
 | `use_app_files` | Chooses a folder of files for the page, before `open`. Returns the address the page gets |
+| `next_event` | Waits up to `wait_ms` for a message from the page, or for the window to close |
+| `post_message` | Sends a message to the page |
 
 ## Ask what a shell can do
 
@@ -38,6 +42,8 @@ if caps.has_eval_js {
 ```
 
 `has_app_files` says whether the shell can show a folder of files with `use_app_files`. If so, `app_origin` holds the address the page gets. Today only the [macOS window](window#show-files-that-ship-with-your-app) can. The others return an error.
+
+`has_page_messages` says whether the page and the program can [send each other messages](window#talk-to-the-page), and `max_message_bytes` is the largest text either can send.
 
 ## The test for a shell
 

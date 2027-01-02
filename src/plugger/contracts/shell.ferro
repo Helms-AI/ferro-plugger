@@ -47,6 +47,9 @@ pub struct ShellCapabilities {
     // Added within version 1, so a shell that leaves these out reports no support.
     pub has_app_files: bool = false,
     pub app_origin: str = "",
+    // The limit covers one message body in UTF-8 bytes, in both directions.
+    pub has_page_messages: bool = false,
+    pub max_message_bytes: u64 = 0u64,
 }
 
 pub trait ShellProvider {
@@ -64,6 +67,21 @@ pub trait ShellProvider {
     fn use_app_files(mut self, files: ShellAppFiles) -> Result<str, str> {
         let _ = files
         Result<str, str>.Err("shell: app files are not supported")
+    }
+
+    // Use in a loop in place of `run_loop`. Keeps the window working for up to `wait_ms`, and returns
+    // as soon as there is an event: `.IpcMessage` from the page, or `.Closed` when the window has gone.
+    // Only pages at `app_origin` can send. A shell that leaves these two calls out refuses them.
+    fn next_event(mut self, wait_ms: u64) -> Result<Option<ShellEvent>, str> {
+        let _ = wait_ms
+        Result<Option<ShellEvent>, str>.Err("shell: page messages are not supported")
+    }
+
+    // The page receives a `ferromessage` event with `detail.channel` and `detail.body`.
+    fn post_message(mut self, channel: str, body: str) -> Result<str, str> {
+        let _ = channel
+        let _ = body
+        Result<str, str>.Err("shell: page messages are not supported")
     }
 }
 

@@ -40,6 +40,41 @@ The page opens at `ferro-app://localhost`. WebKit treats that address as secure,
 - Without app files, a page has no address. WebGPU is missing and relative files don't load.
 - The shell reads a whole file at once, and it doesn't answer range requests. Large videos are a poor fit.
 
+## Talk to the page
+
+This needs [app files](#show-files-that-ship-with-your-app), because the shell accepts messages only from your own address. In the page:
+
+```js
+ferro.postMessage("save", JSON.stringify({ name: "Plan" }));
+addEventListener("ferromessage", (e) => console.log(e.detail.channel, e.detail.body));
+```
+
+In the program, use this loop in place of `run_loop`:
+
+```ferro
+while true {
+    match kernel_next_event(mut kernel, mut shell, 1000u64) {
+        .Err(e) => { platform_write_out(e) },
+        .Ok(got) => match got {
+            .None => {},
+            .Some(ev) => match ev {
+                .IpcMessage { channel, body } => { let _ = shell.post_message("saved", body) },
+                .Closed => { break },
+                _ => {},
+            },
+        },
+    }
+}
+```
+
+- A channel is a name of up to 128 bytes. A body is text of up to 65,536 bytes. The page gets an error at once if a message breaks these rules.
+- The shell refuses messages from any other address, such as a frame from another site, and writes the reason to standard error.
+- Up to 256 messages can wait. The shell refuses more until your program takes some.
+- `kernel_next_event` also applies [the guard’s](guard) size limit. If you set `with_max_payload` lower, larger messages become dead letters.
+- A message sent before the page has loaded is lost. Let the page speak first.
+- The signed UI bridge sends its events on the channel `ui-bridge`.
+- `eval_js` still returns only `dispatched`. To get a result, have the page send a message.
+
 ## A SwiftUI app
 
 Here Ferro does the work and a Swift app draws it. The two talk through standard input and output, one JSON message on each line.
