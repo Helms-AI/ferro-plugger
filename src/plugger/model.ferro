@@ -67,7 +67,7 @@ pub fn blake3_hex(s: str) -> str {
 
 pub fn is_valid_utf8(s: str) -> bool {
     try {
-        std.bytes.validate_utf8(s)
+        std.bytes.validate_utf8(s)?
         true
     } catch {
         _ => false

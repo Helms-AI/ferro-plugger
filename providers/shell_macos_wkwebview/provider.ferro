@@ -128,7 +128,7 @@ priv fn app_relative_path(url: str) -> str {
 
 priv fn is_utf8(s: str) -> bool {
     try {
-        std.bytes.validate_utf8(s)
+        std.bytes.validate_utf8(s)?
         true
     } catch {
         _ => false
