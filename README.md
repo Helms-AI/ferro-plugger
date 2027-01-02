@@ -95,7 +95,7 @@ the other preferences. Invalid or missing preferences use system mode,
 comfortable density, system motion and revision zero. Replacing the package
 also triggers a refresh when the preference revision stays the same.
 
-The bundled resolver uses `@ferro/theme@2` v0.4.0 to validate every variant,
+The bundled resolver uses `@ferro/theme@2` v0.6.1 to validate every variant,
 resolve aliases and apply system accessibility settings. The shell applies
 the resulting snapshot to native controls, even across later `render_ir`
 events. Local WebViews receive the engine's CSS variables without a reload.

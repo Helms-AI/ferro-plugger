@@ -10,6 +10,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 - `G001` skips the product website in the top-level `site/` folder. A `site` folder anywhere else is still checked.
+- The macOS SwiftUI template uses `@ferro/theme@2` release `v0.6.1`, which supplies `--ui-accent-text`.
+
+### Fixed
+- The small label on the macOS waiting page and in the `hello_shell` example is readable in the dark `ferro` theme. It uses `--ui-accent-text` and falls back to `--ui-accent`.
 
 ## [0.6.0] - 2027-01-01
 
