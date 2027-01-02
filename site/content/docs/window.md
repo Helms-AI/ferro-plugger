@@ -39,13 +39,30 @@ match shell.use_app_files(ShellAppFiles { root: "/path/to/web", entry: "index.ht
 }
 ```
 
-The page opens at `ferro-app://localhost`. WebKit treats that address as secure, so WebGPU works, and so do module scripts, images and fonts with relative addresses. You don't need a web server.
+The page opens at `ferro-app://localhost`. WebKit treats that address as secure. Module scripts, images and fonts with relative addresses work, and you don't need a web server.
 
 - The page can read only files inside the folder. A path or a link that leads outside gets a 404.
 - `use_app_files` returns an error if the folder or the first page is missing.
 - If you set `initial_html` as well, or call `load_html` later, that HTML gets the same address and can use the same files.
 - Without app files, a page has no address. WebGPU is missing and relative files don't load.
 - The shell reads a whole file at once, and it doesn't answer range requests. Large videos are a poor fit.
+
+### Check for WebGPU
+
+WebGPU needs the secure address, but that is not enough: the Mac's version of macOS must offer it too. In our tests it was missing on macOS 15 and worked on macOS 27. We didn't test the versions between.
+
+Check in the page, and keep a fallback such as WebGL 2:
+
+```js
+const adapter = await navigator.gpu?.requestAdapter();
+if (adapter) {
+  startWebGPU(adapter);
+} else {
+  startWebGL2();
+}
+```
+
+`navigator.gpu` is missing when the system doesn't offer WebGPU. `requestAdapter` can also return `null`, so check both, as this code does.
 
 ## Talk to the page
 

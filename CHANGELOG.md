@@ -7,7 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 - A website with documentation in `site/`.
-- An app can show a page from files it ships, at a secure origin. Call `use_app_files` before `open`. The macOS WKWebView shell serves the folder at `ferro-app://localhost`, so WebGPU, module scripts and relative files work without a local web server. It refuses every path and link that leaves the folder.
+- An app can show a page from files it ships, at a secure origin. Call `use_app_files` before `open`. The macOS WKWebView shell serves the folder at `ferro-app://localhost`, so module scripts and relative files work without a local web server. WebGPU needs this secure origin, and a macOS version that offers it. The shell refuses every path and link that leaves the folder.
 - `ShellCapabilities` has `has_app_files` and `app_origin`. The new fields and the new call have defaults, so existing shells and apps still compile. A shell without this feature reports `false` and refuses the call.
 - A page can send messages to the program while the window runs, and the program can answer. Loop on `next_event`, or on `kernel_next_event` to add the guard, audit and event log, and answer with `post_message`. The macOS WKWebView shell accepts messages only from the app's own origin and only up to 65,536 bytes. `has_page_messages` and `max_message_bytes` report the feature. Other shells still compile and refuse the calls.
 - Events from the signed UI bridge arrive on the channel `ui-bridge`.
