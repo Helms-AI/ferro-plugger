@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "profile": "lib",
+  "name": "Ferro Plugger",
+  "slug": "ferro-plugger",
+  "version_files": [
+    "src/plugger/package.ferro",
+    "src/architect/main.ferro",
+    "src/architect/mcp.ferro",
+    "plugin/plugin.json",
+    "plugin/.antigravity-plugin/plugin.json",
+    "plugin/.claude-plugin/plugin.json",
+    "plugin/.codex-plugin/plugin.json",
+    "plugin/.cursor-plugin/plugin.json"
+  ],
+  "pure_ferro": ["src/plugger", "tests"],
+  "tests": [
+    ["mkdir", "-p", "target/release"],
+    ["ferro", "build", "--plugger", "src/architect/architect.lock", "src/architect/main.ferro", "-o", "target/release/ferro-architect"],
+    ["target/release/ferro-architect", "governance", "--json"],
+    ["ferro", "check", "."],
+    ["ferro", "test", "."]
+  ]
+}
